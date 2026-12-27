@@ -1,0 +1,3 @@
+#!/bin/sh
+# Launch the desktop-layer weather and PC status widgets.
+exec /usr/bin/python3 "$HOME/.config/omarchy/desktop-widgets/desktop_widgets.py" "$@"

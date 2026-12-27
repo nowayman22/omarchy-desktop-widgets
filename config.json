@@ -1,0 +1,71 @@
+{
+  "opacity": 1.0,
+  "widget_visibility": {
+    "weather": true,
+    "status": false,
+    "currency": true,
+    "deepseek": false,
+    "disk": false,
+    "apps": false,
+    "calendar": true,
+    "battery": true,
+    "youtube": false
+  },
+  "bubbles_enabled": false,
+  "bubble_spring": 1.0,
+  "bubble_damping": 2.0,
+  "bubble_wander": 60.0,
+  "bubble_swirl": 0.06,
+  "bubble_max_speed": 400.0,
+  "bubble_bounce": 1.0,
+  "bubble_rest_speed": 12.962962962962964,
+  "bubble_rest_delay": 0.2,
+  "weather_refresh_seconds": 600,
+  "system_refresh_seconds": 2,
+  "battery_refresh_seconds": 2,
+  "youtube_download_dir": "~/Downloads/YouTube",
+  "currency_refresh_seconds": 1800,
+  "deepseek_refresh_seconds": 60,
+  "deepseek_window_hours": 24,
+  "disk_refresh_seconds": 10,
+  "disk_scan_refresh_seconds": 3600,
+  "disk_scan_paths": [
+    "~"
+  ],
+  "disk_top_files": 8,
+  "disk_max_mounts": 4,
+  "top_process_count": 5,
+  "custom_apps": [
+    "Odysseus.desktop",
+    "capcut.desktop",
+    "converter.desktop",
+    "deepseek-harness.desktop",
+    "file-organizer.desktop",
+    "flowchart-automation.desktop",
+    "midgard-survivors.desktop",
+    "openvpn-manager.desktop",
+    "ragnarok-offline.desktop",
+    "suumo-scout.desktop",
+    "uaro.desktop",
+    "windows-vm.desktop"
+  ],
+  "weather": [
+    {
+      "label": "Current location",
+      "auto": true
+    },
+    {
+      "label": "Toronto, Canada",
+      "name": "Toronto, Canada",
+      "auto": false,
+      "latitude": 43.6532,
+      "longitude": -79.3832
+    }
+  ],
+  "margins": {
+    "top": 44,
+    "bottom": 32,
+    "left": 32,
+    "right": 32
+  }
+}

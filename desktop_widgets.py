@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Desktop-layer weather, status, currency, DeepSeek, disk, app, calendar,
-battery and YouTube widgets.
+matrix rain, battery, YouTube, to-do and analog clock widgets.
 
-Nine layer-shell surfaces are created per monitor on the Hyprland "bottom"
+Twelve layer-shell surfaces are created per monitor on the Hyprland "bottom"
 layer: above the wallpaper, below normal windows, visible on every workspace.
 They drift like bubbles with spring, damping and collision physics, settle
 still when movement dies down, and can be dragged with the mouse. Animation
@@ -22,6 +22,7 @@ import logging
 from logging.handlers import RotatingFileHandler
 import math
 import os
+import random
 import re
 import shutil
 import socket
@@ -33,6 +34,11 @@ import urllib.parse
 import urllib.request
 from collections import defaultdict
 from pathlib import Path
+
+try:
+    from zoneinfo import ZoneInfo
+except Exception:
+    ZoneInfo = None
 
 import cairo
 
@@ -62,6 +68,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell, Pango
 SCRIPT_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = SCRIPT_DIR / "config.json"
 STATE_PATH = SCRIPT_DIR / "state.json"
+TODO_PATH = SCRIPT_DIR / "todos.json"
 THEME_COLORS_PATH = (
     Path.home() / ".config" / "omarchy" / "current" / "theme" / "colors.toml"
 )
@@ -70,6 +77,7 @@ WEATHER_CACHE_PATH = CACHE_DIR / "weather.json"
 CURRENCY_CACHE_PATH = CACHE_DIR / "currency.json"
 DISK_CACHE_PATH = CACHE_DIR / "disk.json"
 DEEPSEEK_STATE_PATH = Path.home() / ".cache" / "deepseek-usage" / "state.json"
+BATTERY_HISTORY_PATH = CACHE_DIR / "battery-history.json"
 LOCK_PATH = CACHE_DIR / "instance.lock"
 
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -93,8 +101,11 @@ WIDGET_OPTIONS = (
     ("disk", "Disk"),
     ("apps", "Custom Apps"),
     ("calendar", "Calendar"),
+    ("matrix", "Matrix Rain"),
     ("battery", "Battery"),
     ("youtube", "YouTube"),
+    ("todo", "To Do"),
+    ("clock", "Analog Clock"),
 )
 
 CUSTOM_APP_FILES = (
@@ -112,12 +123,328 @@ CUSTOM_APP_FILES = (
     "windows-vm.desktop",
 )
 
+MATRIX_MIN_WIDTH = 220
+MATRIX_MIN_HEIGHT = 140
+MATRIX_MAX_WIDTH = 1600
+MATRIX_MAX_HEIGHT = 1200
+MATRIX_DEFAULT_WIDTH = 460
+MATRIX_DEFAULT_HEIGHT = 300
+MATRIX_FONT_FAMILY = "Noto Sans Mono CJK JP"
+MATRIX_CHARSET = (
+    "アイウエオカキクケコサシスセソタチツテトナニヌネノ"
+    "ハヒフヘホマミムメモヤユヨラリルレロワヲン0123456789"
+)
+MATRIX_COLOR_OPTIONS = (
+    ("theme", "Theme accent", "theme"),
+    ("#39ff88", "Green", "green"),
+    ("#34d9ff", "Cyan", "cyan"),
+    ("#5f8bff", "Blue", "blue"),
+    ("#b47cff", "Purple", "purple"),
+    ("#ffd166", "Amber", "amber"),
+    ("#ff5d73", "Red", "red"),
+    ("#f2f7f2", "White", "white"),
+)
+MATRIX_COLOR_VALUES = {
+    value for value, _name, _class_name in MATRIX_COLOR_OPTIONS
+}
+# (config key, label, minimum, maximum, slider step, displayed decimals, unit)
+MATRIX_OPTION_DEFS = (
+    ("matrix_speed", "Speed", 0.25, 3.0, 0.005, 3, "x"),
+    ("matrix_density", "Droplets", 0.0, 10.0, 0.001, 3, "%"),
+    ("matrix_opacity", "Opacity", 0.0, 10.0, 0.001, 3, "%"),
+    ("matrix_fade", "Fade", 0.0, 10.0, 0.001, 3, "%"),
+    ("matrix_randomness", "Randomness", 0.0, 1.0, 0.001, 3, "%"),
+    ("matrix_widget_opacity", "Widget opacity", 0.1, 1.0, 0.001, 3, "%"),
+    ("matrix_glyph_size", "Glyph size", 8.0, 22.0, 0.1, 1, "px"),
+)
+MATRIX_OPTION_MAP = {
+    entry[0]: entry for entry in MATRIX_OPTION_DEFS
+}
+SNAP_GRID_MIN = 10
+SNAP_GRID_MAX = 300
+SNAP_GRID_DEFAULT = 40
+CLOCK_MIN_SIZE = 160
+CLOCK_MAX_SIZE = 400
+CLOCK_DEFAULT_SIZE = 260
+CLOCK_FONT_FAMILY = "JetBrainsMono Nerd Font Mono"
+CLOCK_LOCAL_ZONE = "Asia/Tokyo"
+CLOCK_LOCAL_TZ = None
+if ZoneInfo is not None:
+    try:
+        CLOCK_LOCAL_TZ = ZoneInfo(CLOCK_LOCAL_ZONE)
+    except Exception:
+        CLOCK_LOCAL_TZ = None
+CLOCK_TORONTO_ZONE = "America/Toronto"
+CLOCK_TORONTO_TZ = None
+if ZoneInfo is not None:
+    try:
+        CLOCK_TORONTO_TZ = ZoneInfo(CLOCK_TORONTO_ZONE)
+    except Exception:
+        CLOCK_TORONTO_TZ = None
+CLOCK_ZONE_OPTIONS = (
+    ("local", "Local"),
+    ("toronto", "Toronto"),
+    ("both", "Both"),
+)
+CLOCK_ZONE_VALUES = {
+    value for value, _label in CLOCK_ZONE_OPTIONS
+}
+CLOCK_LAYOUT_OPTIONS = (
+    ("horizontal", "Side by side"),
+    ("vertical", "Stacked"),
+)
+CLOCK_LAYOUT_VALUES = {
+    value for value, _label in CLOCK_LAYOUT_OPTIONS
+}
+CLOCK_LABEL_BAND = 22
+CLOCK_DATE_BAND = 16
+CLOCK_COLOR_OPTIONS = (
+    ("theme", "Theme accent", "theme"),
+    ("#f2f7f2", "White", "white"),
+    ("#34d9ff", "Cyan", "cyan"),
+    ("#39ff88", "Green", "green"),
+    ("#ffd166", "Amber", "amber"),
+    ("#ff8a5c", "Orange", "orange"),
+    ("#b47cff", "Purple", "purple"),
+    ("#ff5d73", "Red", "red"),
+)
+CLOCK_COLOR_VALUES = {
+    value for value, _name, _class_name in CLOCK_COLOR_OPTIONS
+}
+CLOCK_NUMERAL_OPTIONS = (
+    ("arabic", "Arabic"),
+    ("roman", "Roman"),
+    ("none", "None"),
+)
+CLOCK_NUMERAL_VALUES = {
+    value for value, _label in CLOCK_NUMERAL_OPTIONS
+}
+CLOCK_BOOL_OPTIONS = (
+    "clock_show_labels",
+    "clock_show_date",
+    "clock_face_fill",
+    "clock_show_ticks",
+    "clock_show_seconds",
+    "clock_smooth_seconds",
+)
+# (config key, label, minimum, maximum, slider step, displayed decimals, unit)
+CLOCK_OPTION_DEFS = (
+    (
+        "clock_size",
+        "Size",
+        float(CLOCK_MIN_SIZE),
+        float(CLOCK_MAX_SIZE),
+        1.0,
+        0,
+        "px",
+    ),
+    (
+        "clock_widget_opacity",
+        "Widget opacity",
+        0.1,
+        1.0,
+        0.001,
+        3,
+        "%",
+    ),
+)
+CLOCK_OPTION_MAP = {
+    entry[0]: entry for entry in CLOCK_OPTION_DEFS
+}
+
+# (config value, button label, chart title label, seconds retained)
+BATTERY_HISTORY_OPTIONS = (
+    ("5m", "5M", "5 MIN", 300.0),
+    ("10m", "10M", "10 MIN", 600.0),
+    ("30m", "30M", "30 MIN", 1800.0),
+    ("1h", "1H", "1 HOUR", 3600.0),
+    ("12h", "12H", "12 HOURS", 43200.0),
+)
+BATTERY_HISTORY_VALUES = {entry[0] for entry in BATTERY_HISTORY_OPTIONS}
+BATTERY_HISTORY_MAP = {entry[0]: entry for entry in BATTERY_HISTORY_OPTIONS}
+BATTERY_HISTORY_DEFAULT = "5m"
+
+WIDGET_HAS_FOOTER = {
+    "weather",
+    "currency",
+    "deepseek",
+    "disk",
+    "battery",
+}
+WIDGET_ACCENT_OPTIONS = CLOCK_COLOR_OPTIONS
+WIDGET_ACCENT_VALUES = CLOCK_COLOR_VALUES
+# (setting key, label, minimum, maximum, slider step, decimals, unit)
+WIDGET_CUSTOM_NUMERIC_OPTIONS = (
+    ("widget_scale", "Scale", 0.65, 1.8, 0.01, 2, "%"),
+    ("widget_width_scale", "Width", 0.65, 2.4, 0.01, 2, "%"),
+    ("widget_opacity", "Opacity", 0.1, 1.0, 0.01, 2, "%"),
+    (
+        "widget_bg_opacity",
+        "Card background",
+        0.0,
+        1.5,
+        0.01,
+        2,
+        "%",
+    ),
+    ("widget_radius", "Corner radius", 0.0, 40.0, 1.0, 0, "px"),
+)
+WIDGET_CUSTOM_NUMERIC_MAP = {
+    entry[0]: entry for entry in WIDGET_CUSTOM_NUMERIC_OPTIONS
+}
+WIDGET_CUSTOM_RADIUS_DEFAULTS = {
+    key: 18.0 if key == "matrix" else 22.0
+    for key, _label in WIDGET_OPTIONS
+}
+WIDGET_CUSTOM_MAP_DEFAULTS = {
+    "widget_scale": {key: 1.0 for key, _label in WIDGET_OPTIONS},
+    "widget_width_scale": {
+        key: 1.0 for key, _label in WIDGET_OPTIONS
+    },
+    "widget_opacity": {key: 1.0 for key, _label in WIDGET_OPTIONS},
+    "widget_bg_opacity": {key: 1.0 for key, _label in WIDGET_OPTIONS},
+    "widget_radius": dict(WIDGET_CUSTOM_RADIUS_DEFAULTS),
+}
+WIDGET_CUSTOM_BOOL_OPTIONS = (
+    "widget_show_header",
+    "widget_show_footer",
+)
+WIDGET_CUSTOM_BOOL_DEFAULTS = {
+    option: {key: True for key, _label in WIDGET_OPTIONS}
+    for option in WIDGET_CUSTOM_BOOL_OPTIONS
+}
+WIDGET_ACCENT_DEFAULTS = {
+    key: "theme" for key, _label in WIDGET_OPTIONS
+}
+WIDGET_SPECIFIC_BOOL_OPTIONS = (
+    "weather_show_details",
+    "status_show_details",
+    "status_show_top_cpu",
+    "status_show_top_memory",
+    "currency_show_chart",
+    "currency_show_ranges",
+    "deepseek_show_details",
+    "disk_show_pie",
+    "disk_show_files",
+    "calendar_show_controls",
+    "battery_show_chart",
+    "battery_show_details",
+    "battery_chart_fill",
+    "youtube_show_options",
+    "youtube_show_destination",
+    "todo_show_completed",
+)
+WIDGET_SPECIFIC_BOOL_DEFAULTS = {
+    key: True for key in WIDGET_SPECIFIC_BOOL_OPTIONS
+}
+WIDGET_SPECIFIC_CHOICE_OPTIONS = (
+    (
+        "battery_history_interval",
+        BATTERY_HISTORY_DEFAULT,
+    ),
+)
+# (config key, label, minimum, maximum, slider step, decimals, default, unit)
+WIDGET_SPECIFIC_NUMERIC_OPTIONS = (
+    ("apps_columns", "Columns", 2, 6, 1, 0, 3, ""),
+    ("todo_visible_rows", "Visible rows", 2, 30, 1, 0, 8, " rows"),
+    ("top_process_count", "Top process rows", 1, 10, 1, 0, 5, " rows"),
+    ("deepseek_window_hours", "Usage window", 1, 168, 1, 0, 24, " h"),
+    ("disk_top_files", "Largest files", 1, 15, 1, 0, 8, " files"),
+)
+WIDGET_SPECIFIC_NUMERIC_MAP = {
+    entry[0]: entry for entry in WIDGET_SPECIFIC_NUMERIC_OPTIONS
+}
+WIDGET_SPECIFIC_BOOL_LABELS = {
+    "weather_show_details": "Show detailed lines",
+    "status_show_details": "Show metric details",
+    "status_show_top_cpu": "Show top CPU list",
+    "status_show_top_memory": "Show top memory list",
+    "currency_show_chart": "Show chart",
+    "currency_show_ranges": "Show range buttons",
+    "deepseek_show_details": "Show metric details",
+    "disk_show_pie": "Show usage pie",
+    "disk_show_files": "Show biggest files",
+    "calendar_show_controls": "Show navigation",
+    "battery_show_chart": "Show drain chart",
+    "battery_show_details": "Show metric details",
+    "battery_chart_fill": "Fill chart area",
+    "youtube_show_options": "Show download options",
+    "youtube_show_destination": "Show destination path",
+    "todo_show_completed": "Show completed tasks",
+}
+WIDGET_SPECIFIC_CHOICE_LABELS = {
+    "battery_history_interval": "History interval",
+}
+WIDGET_PICKER_LABELS = {
+    "weather": "Weather",
+    "status": "Status",
+    "currency": "Currency",
+    "deepseek": "DeepSeek",
+    "disk": "Disk",
+    "apps": "Apps",
+    "calendar": "Calendar",
+    "matrix": "Matrix",
+    "battery": "Battery",
+    "youtube": "YouTube",
+    "todo": "To Do",
+    "clock": "Clock",
+}
+WIDGET_SPECIFIC_BY_WIDGET = {
+    "weather": (
+        "weather_show_details",
+    ),
+    "status": (
+        "status_show_details",
+        "status_show_top_cpu",
+        "status_show_top_memory",
+        "top_process_count",
+    ),
+    "currency": (
+        "currency_show_chart",
+        "currency_show_ranges",
+    ),
+    "deepseek": (
+        "deepseek_show_details",
+        "deepseek_window_hours",
+    ),
+    "disk": (
+        "disk_show_pie",
+        "disk_show_files",
+        "disk_top_files",
+    ),
+    "apps": (
+        "apps_columns",
+    ),
+    "calendar": (
+        "calendar_show_controls",
+    ),
+    "matrix": (),
+    "battery": (
+        "battery_history_interval",
+        "battery_show_chart",
+        "battery_show_details",
+        "battery_chart_fill",
+    ),
+    "youtube": (
+        "youtube_show_options",
+        "youtube_show_destination",
+    ),
+    "todo": (
+        "todo_show_completed",
+        "todo_visible_rows",
+    ),
+    "clock": (),
+}
+
 DEFAULT_CONFIG = {
     "opacity": 0.97,
     "widget_visibility": {
         key: True for key, _label in WIDGET_OPTIONS
     },
     "bubbles_enabled": True,
+    "snap_enabled": False,
+    "snap_centers": False,
+    "snap_grid_size": SNAP_GRID_DEFAULT,
     "bubble_spring": 0.35,
     "bubble_damping": 0.80,
     "bubble_wander": 22.0,
@@ -130,6 +457,52 @@ DEFAULT_CONFIG = {
     "system_refresh_seconds": 2,
     "battery_refresh_seconds": 2,
     "youtube_download_dir": "~/Downloads/YouTube",
+    "matrix_width": MATRIX_DEFAULT_WIDTH,
+    "matrix_height": MATRIX_DEFAULT_HEIGHT,
+    "matrix_color": "theme",
+    "matrix_speed": 1.0,
+    "matrix_density": 0.65,
+    "matrix_opacity": 0.90,
+    "matrix_fade": 0.65,
+    "matrix_randomness": 1.0,
+    "matrix_widget_opacity": 1.0,
+    "matrix_glyph_size": 13.0,
+    "clock_size": CLOCK_DEFAULT_SIZE,
+    "clock_color": "theme",
+    "clock_zone_mode": "local",
+    "clock_layout": "horizontal",
+    "clock_numerals": "arabic",
+    "clock_show_labels": True,
+    "clock_show_date": False,
+    "clock_face_fill": True,
+    "clock_show_ticks": True,
+    "clock_show_seconds": True,
+    "clock_smooth_seconds": True,
+    "clock_widget_opacity": 1.0,
+    "widget_scale": dict(WIDGET_CUSTOM_MAP_DEFAULTS["widget_scale"]),
+    "widget_width_scale": dict(
+        WIDGET_CUSTOM_MAP_DEFAULTS["widget_width_scale"]
+    ),
+    "widget_opacity": dict(
+        WIDGET_CUSTOM_MAP_DEFAULTS["widget_opacity"]
+    ),
+    "widget_bg_opacity": dict(
+        WIDGET_CUSTOM_MAP_DEFAULTS["widget_bg_opacity"]
+    ),
+    "widget_radius": dict(
+        WIDGET_CUSTOM_MAP_DEFAULTS["widget_radius"]
+    ),
+    "widget_show_header": dict(
+        WIDGET_CUSTOM_BOOL_DEFAULTS["widget_show_header"]
+    ),
+    "widget_show_footer": dict(
+        WIDGET_CUSTOM_BOOL_DEFAULTS["widget_show_footer"]
+    ),
+    "widget_accent": dict(WIDGET_ACCENT_DEFAULTS),
+    **WIDGET_SPECIFIC_BOOL_DEFAULTS,
+    "battery_history_interval": BATTERY_HISTORY_DEFAULT,
+    "apps_columns": 3,
+    "todo_visible_rows": 8,
     "currency_refresh_seconds": 1800,
     "deepseek_refresh_seconds": 60,
     "deepseek_window_hours": 24,
@@ -153,15 +526,15 @@ DEFAULT_CONFIG = {
 
 # (config key, label, minimum, maximum, slider step, displayed decimals)
 BUBBLE_OPTION_DEFS = (
-    ("bubble_spring", "Spring", 0.05, 1.0, 0.01, 2),
-    ("bubble_damping", "Damping", 0.10, 2.0, 0.01, 2),
-    ("bubble_wander", "Wander", 0.0, 60.0, 1.0, 1),
-    ("bubble_swirl", "Swirl", 0.0, 0.06, 0.001, 3),
-    ("bubble_max_speed", "Max speed", 40.0, 400.0, 5.0, 0),
-    ("bubble_bounce", "Bounce", 0.20, 1.0, 0.01, 2),
-    ("bubble_rest_speed", "Rest speed", 1.0, 20.0, 0.5, 1),
-    ("bubble_rest_delay", "Rest delay", 0.2, 5.0, 0.1, 1),
-    ("opacity", "Opacity", 0.30, 1.0, 0.01, 2),
+    ("bubble_spring", "Spring", 0.05, 1.0, 0.001, 3),
+    ("bubble_damping", "Damping", 0.10, 2.0, 0.001, 3),
+    ("bubble_wander", "Wander", 0.0, 60.0, 0.1, 2),
+    ("bubble_swirl", "Swirl", 0.0, 0.06, 0.0001, 4),
+    ("bubble_max_speed", "Max speed", 40.0, 400.0, 0.5, 1),
+    ("bubble_bounce", "Bounce", 0.20, 1.0, 0.001, 3),
+    ("bubble_rest_speed", "Rest speed", 1.0, 20.0, 0.05, 2),
+    ("bubble_rest_delay", "Rest delay", 0.2, 5.0, 0.01, 2),
+    ("opacity", "Opacity", 0.30, 1.0, 0.001, 3),
 )
 BUBBLE_OPTION_MAP = {entry[0]: entry for entry in BUBBLE_OPTION_DEFS}
 
@@ -276,6 +649,17 @@ def load_config() -> dict:
             LOGGER.exception("Could not parse %s; using defaults", CONFIG_PATH)
 
     config["bubbles_enabled"] = bool(config.get("bubbles_enabled", True))
+    config["snap_enabled"] = bool(config.get("snap_enabled", False))
+    config["snap_centers"] = bool(config.get("snap_centers", False))
+    try:
+        snap_grid_size = int(
+            round(float(config.get("snap_grid_size", SNAP_GRID_DEFAULT)))
+        )
+    except (TypeError, ValueError):
+        snap_grid_size = SNAP_GRID_DEFAULT
+    config["snap_grid_size"] = min(
+        SNAP_GRID_MAX, max(SNAP_GRID_MIN, snap_grid_size)
+    )
     raw_visibility = config.get("widget_visibility")
     if isinstance(raw_visibility, dict):
         config["widget_visibility"] = {
@@ -321,6 +705,58 @@ def load_config() -> dict:
     if not isinstance(youtube_download_dir, str) or not youtube_download_dir.strip():
         youtube_download_dir = "~/Downloads/YouTube"
     config["youtube_download_dir"] = youtube_download_dir.strip()
+
+    for key, default, minimum, maximum in (
+        ("matrix_width", MATRIX_DEFAULT_WIDTH, MATRIX_MIN_WIDTH, MATRIX_MAX_WIDTH),
+        ("matrix_height", MATRIX_DEFAULT_HEIGHT, MATRIX_MIN_HEIGHT, MATRIX_MAX_HEIGHT),
+    ):
+        try:
+            value = int(round(float(config.get(key, default))))
+        except (TypeError, ValueError):
+            value = default
+        config[key] = min(maximum, max(minimum, value))
+
+    for key, _label, lower, upper, _step, _digits, _unit in MATRIX_OPTION_DEFS:
+        default = float(DEFAULT_CONFIG.get(key, lower))
+        try:
+            value = float(config.get(key, default))
+        except (TypeError, ValueError):
+            value = default
+        config[key] = min(upper, max(lower, value))
+
+    matrix_color = config.get("matrix_color", "theme")
+    if matrix_color not in MATRIX_COLOR_VALUES:
+        matrix_color = "theme"
+    config["matrix_color"] = matrix_color
+
+    for key, _label, lower, upper, _step, _digits, _unit in CLOCK_OPTION_DEFS:
+        default = float(DEFAULT_CONFIG.get(key, lower))
+        try:
+            value = float(config.get(key, default))
+        except (TypeError, ValueError):
+            value = default
+        value = min(upper, max(lower, value))
+        if key == "clock_size":
+            value = int(round(value))
+        config[key] = value
+    clock_color = config.get("clock_color", "theme")
+    if clock_color not in CLOCK_COLOR_VALUES:
+        clock_color = "theme"
+    config["clock_color"] = clock_color
+    clock_zone_mode = config.get("clock_zone_mode", "local")
+    if clock_zone_mode not in CLOCK_ZONE_VALUES:
+        clock_zone_mode = "local"
+    config["clock_zone_mode"] = clock_zone_mode
+    clock_layout = config.get("clock_layout", "horizontal")
+    if clock_layout not in CLOCK_LAYOUT_VALUES:
+        clock_layout = "horizontal"
+    config["clock_layout"] = clock_layout
+    clock_numerals = config.get("clock_numerals", "arabic")
+    if clock_numerals not in CLOCK_NUMERAL_VALUES:
+        clock_numerals = "arabic"
+    config["clock_numerals"] = clock_numerals
+    for key in CLOCK_BOOL_OPTIONS:
+        config[key] = bool(config.get(key, bool(DEFAULT_CONFIG[key])))
 
     try:
         config["currency_refresh_seconds"] = max(
@@ -388,6 +824,89 @@ def load_config() -> dict:
         )
     except (TypeError, ValueError):
         config["top_process_count"] = 5
+
+    for (
+        option_key,
+        _label,
+        lower,
+        upper,
+        _step,
+        digits,
+        _unit,
+    ) in WIDGET_CUSTOM_NUMERIC_OPTIONS:
+        default_map = DEFAULT_CONFIG[option_key]
+        raw_map = config.get(option_key)
+        normalized = {}
+        for widget_key, _widget_label in WIDGET_OPTIONS:
+            default = float(default_map[widget_key])
+            value = (
+                raw_map.get(widget_key, default)
+                if isinstance(raw_map, dict)
+                else default
+            )
+            try:
+                numeric = float(value)
+            except (TypeError, ValueError):
+                numeric = default
+            numeric = min(float(upper), max(float(lower), numeric))
+            normalized[widget_key] = round(numeric, int(digits))
+        config[option_key] = normalized
+
+    for option_key in WIDGET_CUSTOM_BOOL_OPTIONS:
+        default_map = WIDGET_CUSTOM_BOOL_DEFAULTS[option_key]
+        raw_map = config.get(option_key)
+        config[option_key] = {
+            widget_key: bool(
+                raw_map.get(widget_key, default_map[widget_key])
+            )
+            if isinstance(raw_map, dict)
+            else bool(default_map[widget_key])
+            for widget_key, _widget_label in WIDGET_OPTIONS
+        }
+
+    raw_accents = config.get("widget_accent")
+    normalized_accents = {}
+    for widget_key, _widget_label in WIDGET_OPTIONS:
+        value = (
+            raw_accents.get(widget_key, "theme")
+            if isinstance(raw_accents, dict)
+            else "theme"
+        )
+        if value not in WIDGET_ACCENT_VALUES:
+            value = "theme"
+        normalized_accents[widget_key] = value
+    config["widget_accent"] = normalized_accents
+
+    for option_key in WIDGET_SPECIFIC_BOOL_OPTIONS:
+        config[option_key] = bool(config.get(option_key, True))
+
+    for option_key, default in WIDGET_SPECIFIC_CHOICE_OPTIONS:
+        value = config.get(option_key, default)
+        if option_key == "battery_history_interval":
+            valid_values = BATTERY_HISTORY_VALUES
+            if value not in valid_values:
+                value = default
+        config[option_key] = value
+
+    for (
+        option_key,
+        _label,
+        lower,
+        upper,
+        _step,
+        digits,
+        default,
+        _unit,
+    ) in WIDGET_SPECIFIC_NUMERIC_OPTIONS:
+        try:
+            numeric = float(config.get(option_key, default))
+        except (TypeError, ValueError):
+            numeric = float(default)
+        numeric = min(float(upper), max(float(lower), numeric))
+        if int(digits) == 0:
+            config[option_key] = int(round(numeric))
+        else:
+            config[option_key] = round(numeric, int(digits))
 
     margins = config.get("margins") or {}
     config["margins"] = {
@@ -494,6 +1013,71 @@ def write_saved_states(states: dict) -> bool:
         return True
     except Exception:
         LOGGER.exception("Could not save %s", STATE_PATH)
+        return False
+
+
+def read_todos() -> list[dict]:
+    try:
+        if not TODO_PATH.exists():
+            return []
+        raw = json.loads(TODO_PATH.read_text())
+        if isinstance(raw, dict):
+            items = raw.get("items", [])
+        elif isinstance(raw, list):
+            items = raw
+        else:
+            items = []
+        todos = []
+        used_ids = set()
+        for entry in items:
+            if isinstance(entry, str):
+                text = entry.strip()
+                done = False
+                item_id = None
+            elif isinstance(entry, dict):
+                text = str(entry.get("text", "")).strip()
+                done = bool(entry.get("done", False))
+                try:
+                    item_id = int(entry.get("id"))
+                except (TypeError, ValueError):
+                    item_id = None
+            else:
+                continue
+            if not text:
+                continue
+            if item_id is None or item_id <= 0 or item_id in used_ids:
+                item_id = 1
+                while item_id in used_ids:
+                    item_id += 1
+            used_ids.add(item_id)
+            todos.append(
+                {
+                    "id": item_id,
+                    "text": text[:200],
+                    "done": done,
+                }
+            )
+        return todos
+    except Exception:
+        LOGGER.exception("Could not read %s", TODO_PATH)
+        return []
+
+
+def write_todos(todos: list[dict]) -> bool:
+    try:
+        temporary = TODO_PATH.with_suffix(".tmp")
+        temporary.write_text(
+            json.dumps(
+                {"version": 1, "items": todos},
+                ensure_ascii=False,
+                indent=2,
+            )
+            + "\n"
+        )
+        os.replace(temporary, TODO_PATH)
+        return True
+    except Exception:
+        LOGGER.exception("Could not save %s", TODO_PATH)
         return False
 
 
@@ -1867,16 +2451,53 @@ class SystemMonitor:
 
 
 class BatteryService:
-    HISTORY_SECONDS = 300.0
+    HISTORY_SECONDS = 43200.0
+    HISTORY_SAVE_INTERVAL = 60.0
 
     def __init__(self, on_update):
         self.on_update = on_update
         self.history = []
+        self.last_history_save = 0.0
         self.battery_devices = []
         self.ac_devices = []
         self.data = {"ok": False, "loading": True}
         self._discover()
+        self._load_history()
         self.sample()
+
+    def _load_history(self):
+        try:
+            raw = json.loads(BATTERY_HISTORY_PATH.read_text())
+        except (OSError, ValueError):
+            return
+        if not isinstance(raw, list):
+            return
+        now = time.time()
+        loaded = []
+        for entry in raw:
+            if not isinstance(entry, (list, tuple)) or len(entry) < 2:
+                continue
+            try:
+                stamp = float(entry[0])
+                power = float(entry[1])
+            except (TypeError, ValueError):
+                continue
+            if now - stamp <= self.HISTORY_SECONDS:
+                loaded.append((stamp, power))
+        self.history = sorted(loaded)[-21600:]
+
+    def _save_history(self, now, force=False):
+        if not force and now - self.last_history_save < self.HISTORY_SAVE_INTERVAL:
+            return
+        self.last_history_save = now
+        try:
+            temporary = BATTERY_HISTORY_PATH.with_suffix(".tmp")
+            temporary.write_text(
+                json.dumps(self.history, separators=(",", ":"))
+            )
+            os.replace(temporary, BATTERY_HISTORY_PATH)
+        except Exception:
+            LOGGER.exception("Could not save battery drain history")
 
     def _discover(self):
         root = Path("/sys/class/power_supply")
@@ -2038,6 +2659,7 @@ class BatteryService:
             for stamp, value in self.history
             if now - stamp <= self.HISTORY_SECONDS
         ]
+        self._save_history(now)
         window = [value for _stamp, value in self.history]
         recent = [
             value
@@ -2395,6 +3017,95 @@ window, window.background {{
     border-radius: 22px;
     padding: 18px 24px;
 }}
+.matrix-card {{
+    background-color: {_rgba("#050b08", 0.88 * opacity)};
+    border: 1px solid {_rgba(accent, 0.35 * opacity)};
+    border-radius: 18px;
+    padding: 10px 14px;
+}}
+.matrix-resize-handle,
+.card-resize-handle {{
+    background-color: transparent;
+    background-image: none;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    box-shadow: none;
+    text-shadow: none;
+    min-height: 0;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+}}
+.matrix-resize-handle:hover,
+.card-resize-handle:hover {{
+    background-color: {_rgba(accent, 0.10 * opacity)};
+    border-color: {_rgba(accent, 0.35 * opacity)};
+}}
+.matrix-swatch {{
+    background-image: none;
+    border: 2px solid {_rgba(foreground, 0.20 * opacity)};
+    border-radius: 12px;
+    box-shadow: none;
+    min-height: 0;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+}}
+.matrix-swatch.theme {{ background-color: {accent}; }}
+.matrix-swatch.green {{ background-color: #39ff88; }}
+.matrix-swatch.cyan {{ background-color: #34d9ff; }}
+.matrix-swatch.blue {{ background-color: #5f8bff; }}
+.matrix-swatch.purple {{ background-color: #b47cff; }}
+.matrix-swatch.amber {{ background-color: #ffd166; }}
+.matrix-swatch.red {{ background-color: #ff5d73; }}
+.matrix-swatch.white {{ background-color: #f2f7f2; }}
+.matrix-swatch:hover {{
+    border-color: {_rgba(foreground, 0.70 * opacity)};
+}}
+.matrix-swatch.active {{
+    border-color: {_rgba(foreground, 0.98 * opacity)};
+}}
+.matrix-popover.background,
+.matrix-popover.background > contents {{
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+    padding: 0;
+}}
+.matrix-popover.background > arrow {{
+    background-color: transparent;
+    border: none;
+}}
+.matrix-menu {{
+    background-color: {_rgba(background, 0.96 * opacity)};
+    border: 1px solid {_rgba(foreground, 0.22 * opacity)};
+    border-radius: 14px;
+    padding: 12px 14px;
+}}
+.clock-swatch {{
+    background-image: none;
+    border: 2px solid {_rgba(foreground, 0.20 * opacity)};
+    border-radius: 12px;
+    box-shadow: none;
+    min-height: 0;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+}}
+.clock-swatch.theme {{ background-color: {accent}; }}
+.clock-swatch.green {{ background-color: #39ff88; }}
+.clock-swatch.cyan {{ background-color: #34d9ff; }}
+.clock-swatch.purple {{ background-color: #b47cff; }}
+.clock-swatch.amber {{ background-color: #ffd166; }}
+.clock-swatch.orange {{ background-color: #ff8a5c; }}
+.clock-swatch.red {{ background-color: #ff5d73; }}
+.clock-swatch.white {{ background-color: #f2f7f2; }}
+.clock-swatch:hover {{
+    border-color: {_rgba(foreground, 0.70 * opacity)};
+}}
+.clock-swatch.active {{
+    border-color: {_rgba(foreground, 0.98 * opacity)};
+}}
 .title {{
     color: {_rgba(accent, 0.95 * opacity)};
     font-size: 12px;
@@ -2684,6 +3395,56 @@ window, window.background {{
     border-radius: 2px;
     min-height: 4px;
 }}
+.todo-add-entry {{
+    background-color: {_rgba(background, 0.55 * opacity)};
+    background-image: none;
+    border: 1px solid {_rgba(foreground, 0.25 * opacity)};
+    border-radius: 6px;
+    box-shadow: none;
+    color: {_rgba(foreground, 0.92 * opacity)};
+    caret-color: {_rgba(accent, 0.95 * opacity)};
+    font-size: 12px;
+    min-height: 0;
+    padding: 4px 8px;
+}}
+.todo-add-entry:focus {{
+    border-color: {_rgba(accent, 0.65 * opacity)};
+}}
+.todo-entry {{
+    background-color: transparent;
+    background-image: none;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    box-shadow: none;
+    color: {_rgba(foreground, 0.90 * opacity)};
+    caret-color: {_rgba(accent, 0.95 * opacity)};
+    font-size: 12px;
+    min-height: 0;
+    padding: 3px 6px;
+}}
+.todo-entry:focus {{
+    background-color: {_rgba(accent, 0.08 * opacity)};
+    border-color: {_rgba(accent, 0.55 * opacity)};
+}}
+.todo-entry.done {{
+    color: {_rgba(foreground, 0.42 * opacity)};
+}}
+.todo-scroll,
+.todo-scroll viewport {{
+    background-color: transparent;
+    border: none;
+}}
+.todo-check {{
+    min-height: 0;
+    min-width: 0;
+    margin: 0;
+    padding: 2px;
+}}
+.todo-delete:hover {{
+    color: {_rgba(color1, 0.95 * opacity)};
+    border-color: {_rgba(color1, 0.55 * opacity)};
+    background-color: {_rgba(color1, 0.12 * opacity)};
+}}
 .state-btn {{
     background-color: transparent;
     background-image: none;
@@ -2860,6 +3621,140 @@ window, window.background {{
 """
 
 
+WIDGET_FONT_BASE_SIZES = {
+    "title": 12.0,
+    "place": 18.0,
+    "cond": 17.0,
+    "detail": 14.0,
+    "footer": 11.0,
+    "key": 14.0,
+    "value": 15.0,
+    "metric-detail": 14.0,
+    "topheading": 12.0,
+    "toplist": 14.0,
+    "pair-usd-cad": 15.0,
+    "pair-usd-jpy": 15.0,
+    "pair-cad-jpy": 15.0,
+    "battery-percent": 30.0,
+    "battery-status": 14.0,
+    "cal-month": 13.0,
+    "cal-weekday": 10.0,
+    "cal-day": 12.0,
+    "cal-nav": 11.0,
+    "app-btn": 11.0,
+    "yt-btn": 11.0,
+    "yt-entry": 11.0,
+    "todo-add-entry": 12.0,
+    "todo-entry": 12.0,
+    "option-label": 12.0,
+    "range-btn": 11.0,
+}
+WIDGET_ACCENT_TEXT_CLASSES = (
+    "title",
+    "key",
+    "topheading",
+    "pair-usd-cad",
+    "cal-month",
+    "battery-percent",
+)
+
+
+def resolve_widget_accent(colors: dict, config: dict, key: str) -> str:
+    accents = config.get("widget_accent")
+    value = (
+        accents.get(key, "theme")
+        if isinstance(accents, dict)
+        else "theme"
+    )
+    if value not in WIDGET_ACCENT_VALUES or value == "theme":
+        return colors.get("accent", "#7daea3")
+    return value
+
+
+def build_widget_custom_css(
+    colors: dict, opacity: float, config: dict
+) -> str:
+    foreground = colors.get("foreground", "#d4be98")
+    background = colors.get("background", "#282828")
+    theme_accent = colors.get("accent", "#7daea3")
+    blocks = []
+    for widget_key, _widget_label in WIDGET_OPTIONS:
+        scale = float(
+            config.get("widget_scale", {}).get(widget_key, 1.0)
+        )
+        radius = float(
+            config.get("widget_radius", {}).get(widget_key, 22.0)
+        )
+        background_factor = float(
+            config.get("widget_bg_opacity", {}).get(widget_key, 1.0)
+        )
+        accent = resolve_widget_accent(colors, config, widget_key)
+        if widget_key == "matrix":
+            root_selector = ".matrix-card.widget-matrix"
+            root_background = _rgba(
+                "#050b08",
+                0.88 * opacity * background_factor,
+            )
+            root_border = _rgba(accent, 0.35 * opacity)
+            vertical = 10.0 * scale
+            horizontal = 14.0 * scale
+        elif widget_key == "clock":
+            root_selector = ".card.widget-clock"
+            root_background = _rgba(
+                background,
+                0.55 * opacity * background_factor,
+            )
+            root_border = _rgba(foreground, 0.18 * opacity)
+            vertical = 18.0 * scale
+            horizontal = 24.0 * scale
+        else:
+            root_selector = f".card.widget-{widget_key}"
+            root_background = _rgba(
+                background,
+                0.55 * opacity * background_factor,
+            )
+            root_border = _rgba(accent, 0.26 * opacity)
+            vertical = 18.0 * scale
+            horizontal = 24.0 * scale
+        blocks.append(
+            f"{root_selector} {{\n"
+            f"    background-color: {root_background};\n"
+            f"    border-radius: {radius:.1f}px;\n"
+            f"    border-color: {root_border};\n"
+            f"    padding: {vertical:.2f}px {horizontal:.2f}px;\n"
+            "}"
+        )
+        if scale != 1.0:
+            for css_class, base_size in WIDGET_FONT_BASE_SIZES.items():
+                blocks.append(
+                    f".widget-{widget_key} .{css_class} {{\n"
+                    f"    font-size: {base_size * scale:.2f}px;\n"
+                    "}"
+                )
+        if widget_key not in ("matrix", "clock") and (
+            accent != theme_accent or opacity != 1.0
+        ):
+            accent_color = _rgba(accent, 0.95 * opacity)
+            selectors = ", ".join(
+                f".widget-{widget_key} .{css_class}"
+                for css_class in WIDGET_ACCENT_TEXT_CLASSES
+            )
+            blocks.append(f"{selectors} {{\n    color: {accent_color};\n}}")
+            blocks.append(
+                f".widget-{widget_key} .cal-day-today {{\n"
+                f"    background-color: {_rgba(accent, 0.88 * opacity)};\n"
+                "}"
+            )
+            blocks.append(
+                f".widget-{widget_key} .range-btn.active {{\n"
+                f"    color: {_rgba(accent, 0.98 * opacity)};\n"
+                f"    border-color: {_rgba(accent, 0.62 * opacity)};\n"
+                f"    background-color: {_rgba(accent, 0.15 * opacity)};\n"
+                "}"
+            )
+    return "\n".join(blocks)
+
+
 def make_label(text: str, css_class: str, xalign: float = 0.0) -> Gtk.Label:
     label = Gtk.Label()
     label.set_text(text)
@@ -3025,7 +3920,224 @@ def create_top_center_window(
     return window
 
 
-class WeatherCard:
+class CardCustomizationMixin:
+    def bind_card_frame(self, key, frame, base_width=None):
+        self.widget_key = key
+        self.card_frame = frame
+        self.card_base_width = (
+            float(base_width) if base_width is not None else 0.0
+        )
+        self.resizing = False
+        self._card_resize_start_width_scale = 1.0
+        self._card_resize_start_scale = 1.0
+        self._card_resize_start_height = 1.0
+        self._card_resize_start_pointer = (0.0, 0.0)
+        self._card_geometry_timer_id = None
+        frame.get_style_context().add_class(f"widget-{key}")
+
+    def _widget_map_value(self, option_key, default):
+        values = self.app.config.get(option_key)
+        if isinstance(values, dict):
+            value = values.get(self.widget_key, default)
+        else:
+            value = default
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return float(default)
+
+    def _widget_map_bool(self, option_key):
+        values = self.app.config.get(option_key)
+        if isinstance(values, dict):
+            return bool(values.get(self.widget_key, True))
+        return True
+
+    def _apply_shared_visibility(self):
+        header = getattr(self, "header", None)
+        if header is not None:
+            header.set_visible(self._widget_map_bool("widget_show_header"))
+        footer = getattr(self, "footer", None)
+        if footer is not None:
+            footer.set_visible(self._widget_map_bool("widget_show_footer"))
+
+    def _schedule_card_geometry_refresh(self):
+        if self._card_geometry_timer_id is not None:
+            return
+        if not hasattr(self, "_bubble_owner"):
+            return
+        self._card_geometry_timer_id = GLib.timeout_add(
+            80, self._refresh_card_geometry
+        )
+
+    def _refresh_card_geometry(self):
+        self._card_geometry_timer_id = None
+        try:
+            self.app.refresh_bubble_geometry()
+        except Exception:
+            LOGGER.exception("Could not refresh widget geometry")
+        return False
+
+    def apply_card_customization(self):
+        if self.card_base_width <= 0.0:
+            return
+        scale = self._widget_map_value("widget_scale", 1.0)
+        width_scale = self._widget_map_value(
+            "widget_width_scale", 1.0
+        )
+        width = max(
+            160,
+            int(
+                round(
+                    self.card_base_width * scale * width_scale
+                )
+            ),
+        )
+        self.window.set_size_request(width, -1)
+        self.window.queue_resize()
+        opacity = self._widget_map_value("widget_opacity", 1.0)
+        try:
+            self.card_frame.set_opacity(opacity)
+        except Exception:
+            LOGGER.exception("Could not apply widget opacity")
+        self._apply_shared_visibility()
+        apply_options = getattr(self, "apply_widget_options", None)
+        if callable(apply_options):
+            apply_options(width, scale)
+        self._schedule_card_geometry_refresh()
+
+    def setup_card_shell(self, key, frame, base_width):
+        self.bind_card_frame(key, frame, base_width)
+        self.card_overlay = Gtk.Overlay()
+        self.card_overlay.add(frame)
+        self.resize_handle = Gtk.Button()
+        self.resize_handle.set_relief(Gtk.ReliefStyle.NONE)
+        self.resize_handle.set_can_focus(False)
+        self.resize_handle.set_focus_on_click(False)
+        self.resize_handle.set_size_request(30, 30)
+        self.resize_handle.set_halign(Gtk.Align.END)
+        self.resize_handle.set_valign(Gtk.Align.END)
+        self.resize_handle.set_tooltip_text("Drag to resize")
+        self.resize_handle.get_style_context().add_class(
+            "card-resize-handle"
+        )
+        self.resize_handle.connect(
+            "pressed", self._on_card_resize_pressed
+        )
+        self.resize_handle.connect(
+            "button-release-event", self._on_card_resize_release_event
+        )
+        self.card_overlay.add_overlay(self.resize_handle)
+        self.window.add(self.card_overlay)
+        self.window.show_all()
+        self.apply_card_customization()
+        GLib.timeout_add(120, self._apply_card_resize_cursor)
+
+    def _apply_card_resize_cursor(self):
+        try:
+            cursor = Gdk.Cursor.new_from_name(
+                self.resize_handle.get_display(), "nwse-resize"
+            )
+            self.resize_handle.get_window().set_cursor(cursor)
+        except Exception:
+            pass
+        return False
+
+    def _on_card_resize_pressed(self, _button):
+        owner = getattr(self, "_bubble_owner", None)
+        if owner is None:
+            return
+        field, bubble = owner
+        if bubble.get("dragging") or bubble.get("resizing"):
+            return
+        cursor = hyprland_cursor_pos()
+        if cursor is None:
+            return
+        self.resizing = True
+        self._card_resize_start_scale = self._widget_map_value(
+            "widget_scale", 1.0
+        )
+        self._card_resize_start_width_scale = self._widget_map_value(
+            "widget_width_scale", 1.0
+        )
+        self._card_resize_start_height = max(
+            1.0, float(self.window.get_allocated_height())
+        )
+        self._card_resize_start_pointer = (
+            float(cursor[0]),
+            float(cursor[1]),
+        )
+        bubble["resizing"] = True
+        bubble["vx"] = 0.0
+        bubble["vy"] = 0.0
+        field._start_button_monitor()
+        field.wake()
+        self.app.ensure_animation()
+        LOGGER.info(
+            "Widget resize started %s %.2fx %.2fx at %s",
+            self.widget_key,
+            self._card_resize_start_scale,
+            self._card_resize_start_width_scale,
+            self._card_resize_start_pointer,
+        )
+
+    def _on_card_resize_release_event(self, _button, event):
+        if event.button != 1:
+            return False
+        owner = getattr(self, "_bubble_owner", None)
+        if owner is None:
+            return False
+        field, bubble = owner
+        if field.button_devices:
+            return False
+        if bubble.get("resizing"):
+            field._finish_resize(bubble)
+            field.wake()
+            self.app.ensure_animation()
+        return False
+
+    def resize_motion(self, pointer_x, pointer_y):
+        if not self.resizing:
+            return
+        start_x, start_y = self._card_resize_start_pointer
+        dx = float(pointer_x) - start_x
+        dy = float(pointer_y) - start_y
+        start_scale = self._card_resize_start_scale
+        start_width_scale = self._card_resize_start_width_scale
+        start_height = max(1.0, self._card_resize_start_height)
+        scale = start_scale + (dy / start_height) * start_scale
+        width_scale = (
+            start_width_scale
+            + dx / max(1.0, self.card_base_width * start_scale)
+        )
+        scale_def = WIDGET_CUSTOM_NUMERIC_MAP["widget_scale"]
+        width_def = WIDGET_CUSTOM_NUMERIC_MAP["widget_width_scale"]
+        scale = min(
+            float(scale_def[3]),
+            max(float(scale_def[2]), scale),
+        )
+        width_scale = min(
+            float(width_def[3]),
+            max(float(width_def[2]), width_scale),
+        )
+        self.app.set_widget_resize(
+            self.widget_key, scale, width_scale, persist=False
+        )
+
+    def finish_resize(self):
+        if not self.resizing:
+            return
+        self.resizing = False
+        self.app._save_config_now()
+        self.app.refresh_bubble_geometry()
+        LOGGER.info(
+            "Widget resize finished %s %.2fx %.2fx",
+            self.widget_key,
+            self._widget_map_value("widget_scale", 1.0),
+            self._widget_map_value("widget_width_scale", 1.0),
+        )
+
+
+class WeatherCard(CardCustomizationMixin):
     def __init__(self, app, monitor, labels: list[str]):
         self.app = app
         self.window = create_layer_window(
@@ -3046,6 +4158,7 @@ class WeatherCard:
         self.main_box.get_style_context().add_class("card")
 
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.header = header
         self.title = make_label("WEATHER", "title")
         self.title.set_hexpand(True)
         header.pack_start(self.title, True, True, 0)
@@ -3078,8 +4191,15 @@ class WeatherCard:
         self.footer.set_margin_top(2)
         self.main_box.pack_start(self.footer, False, False, 0)
 
-        self.window.add(self.main_box)
-        self.window.show_all()
+        self.setup_card_shell("weather", self.main_box, 470)
+
+    def apply_widget_options(self, _width, _scale):
+        show_details = bool(
+            self.app.config.get("weather_show_details", True)
+        )
+        for _place, _condition, detail_one, detail_two in self.rows:
+            detail_one.set_visible(show_details)
+            detail_two.set_visible(show_details)
 
     def update(self, entries: list[dict]):
         for row, entry in zip(self.rows, entries):
@@ -3139,7 +4259,7 @@ class WeatherCard:
         self.window.destroy()
 
 
-class StatusCard:
+class StatusCard(CardCustomizationMixin):
     def __init__(self, app, monitor):
         self.app = app
         self.window = create_layer_window(
@@ -3160,6 +4280,7 @@ class StatusCard:
         main_box.get_style_context().add_class("card")
 
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.header = header
         title = make_label("PC STATUS", "title")
         title.set_hexpand(True)
         header.pack_start(title, True, True, 0)
@@ -3190,6 +4311,7 @@ class StatusCard:
 
         top_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=34)
         top_box.set_margin_top(6)
+        self.top_box = top_box
 
         cpu_column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         cpu_heading = make_label("TOP CPU", "topheading")
@@ -3197,6 +4319,7 @@ class StatusCard:
         cpu_column.pack_start(cpu_heading, False, False, 0)
         cpu_column.pack_start(self.cpu_list, False, False, 0)
         top_box.pack_start(cpu_column, False, False, 0)
+        self.cpu_column = cpu_column
 
         memory_column = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL, spacing=2
@@ -3206,10 +4329,26 @@ class StatusCard:
         memory_column.pack_start(memory_heading, False, False, 0)
         memory_column.pack_start(self.memory_list, False, False, 0)
         top_box.pack_start(memory_column, False, False, 0)
+        self.memory_column = memory_column
 
         main_box.pack_start(top_box, False, False, 0)
-        self.window.add(main_box)
-        self.window.show_all()
+        self.setup_card_shell("status", main_box, 600)
+
+    def apply_widget_options(self, _width, _scale):
+        show_details = bool(
+            self.app.config.get("status_show_details", True)
+        )
+        for label in self.details.values():
+            label.set_visible(show_details)
+        show_cpu = bool(
+            self.app.config.get("status_show_top_cpu", True)
+        )
+        show_memory = bool(
+            self.app.config.get("status_show_top_memory", True)
+        )
+        self.cpu_column.set_visible(show_cpu)
+        self.memory_column.set_visible(show_memory)
+        self.top_box.set_visible(show_cpu or show_memory)
 
     @staticmethod
     def _short_name(name: str) -> str:
@@ -3262,7 +4401,7 @@ class StatusCard:
         self.window.destroy()
 
 
-class CurrencyCard:
+class CurrencyCard(CardCustomizationMixin):
     def __init__(self, app, monitor):
         self.app = app
         self.data = None
@@ -3285,6 +4424,7 @@ class CurrencyCard:
         main_box.get_style_context().add_class("card")
 
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        self.header = header
         header.set_hexpand(True)
         title = make_label("CURRENCY", "title")
         title.set_hexpand(True)
@@ -3295,6 +4435,7 @@ class CurrencyCard:
         tabs = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
         tabs.set_halign(Gtk.Align.END)
         tabs.set_valign(Gtk.Align.CENTER)
+        self.tabs = tabs
         self.range_buttons = {}
         for range_key in CURRENCY_RANGES:
             button = Gtk.Button(label=CURRENCY_RANGE_LABELS[range_key])
@@ -3345,8 +4486,22 @@ class CurrencyCard:
         self.footer = make_label("Loading currency...", "footer")
         main_box.pack_start(self.footer, False, False, 0)
 
-        self.window.add(main_box)
-        self.window.show_all()
+        self.setup_card_shell("currency", main_box, 470)
+
+    def apply_widget_options(self, width, scale):
+        show_chart = bool(
+            self.app.config.get("currency_show_chart", True)
+        )
+        chart_height = max(40, int(round(86.0 * scale)))
+        chart_width = max(
+            120, int(round(width - 48.0 * scale))
+        )
+        self.chart.set_size_request(chart_width, chart_height)
+        self.chart.set_visible(show_chart)
+        self.chart.queue_draw()
+        self.tabs.set_visible(
+            bool(self.app.config.get("currency_show_ranges", True))
+        )
 
     def set_range(self, range_key: str):
         if range_key not in CURRENCY_RANGES:
@@ -3502,11 +4657,13 @@ class CurrencyCard:
         self.window.destroy()
 
 
-class CustomAppsCard:
+class CustomAppsCard(CardCustomizationMixin):
     COLUMNS = 3
 
     def __init__(self, app, monitor):
         self.app = app
+        self.columns = self._configured_columns()
+        self._last_columns = self.columns
         self.window = create_layer_window(
             monitor,
             "omarchy-custom-apps-widget",
@@ -3525,6 +4682,7 @@ class CustomAppsCard:
         )
         self.main_box.get_style_context().add_class("card")
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.header = header
         title = make_label("CUSTOM APPS", "title")
         title.set_hexpand(True)
         header.pack_start(title, True, True, 0)
@@ -3542,9 +4700,22 @@ class CustomAppsCard:
             orientation=Gtk.Orientation.VERTICAL, spacing=8
         )
         self.main_box.pack_start(self.content_box, False, False, 0)
-        self.window.add(self.main_box)
+        self.setup_card_shell("apps", self.main_box, 470)
         self.refresh_apps()
-        self.window.show_all()
+
+    def _configured_columns(self):
+        try:
+            value = int(self.app.config.get("apps_columns", 3))
+        except (TypeError, ValueError):
+            value = 3
+        return min(6, max(2, value))
+
+    def apply_widget_options(self, _width, _scale):
+        columns = self._configured_columns()
+        if columns != self._last_columns:
+            self.columns = columns
+            self._last_columns = columns
+            self.refresh_apps()
 
     def refresh_apps(self):
         for child in list(self.content_box.get_children()):
@@ -3578,8 +4749,8 @@ class CustomAppsCard:
             )
             grid.attach(
                 button,
-                index % self.COLUMNS,
-                index // self.COLUMNS,
+                index % self.columns,
+                index // self.columns,
                 1,
                 1,
             )
@@ -3601,7 +4772,7 @@ class CustomAppsCard:
         self.window.destroy()
 
 
-class CalendarCard:
+class CalendarCard(CardCustomizationMixin):
     WEEKDAY_LABELS = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
 
     def __init__(self, app, monitor):
@@ -3627,6 +4798,7 @@ class CalendarCard:
         main_box.get_style_context().add_class("card")
 
         title_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.header = title_row
         title = make_label("CALENDAR", "title")
         title.set_hexpand(True)
         title_row.pack_start(title, True, True, 0)
@@ -3660,6 +4832,7 @@ class CalendarCard:
         prev_button.set_tooltip_text("Previous month")
         prev_button.get_style_context().add_class("cal-nav")
         prev_button.connect("clicked", self._on_prev_clicked)
+        self.prev_button = prev_button
         month_row.pack_start(prev_button, False, False, 0)
         self.month_label = make_label("", "cal-month", xalign=0.5)
         self.month_label.set_hexpand(True)
@@ -3671,6 +4844,7 @@ class CalendarCard:
         next_button.set_tooltip_text("Next month")
         next_button.get_style_context().add_class("cal-nav")
         next_button.connect("clicked", self._on_next_clicked)
+        self.next_button = next_button
         month_row.pack_end(next_button, False, False, 0)
         main_box.pack_start(month_row, False, False, 0)
 
@@ -3686,9 +4860,20 @@ class CalendarCard:
         self.day_grid.set_row_homogeneous(True)
         main_box.pack_start(self.day_grid, False, False, 0)
 
+        self.bind_card_frame("calendar", main_box, 470)
         self._render()
-        self.window.add(main_box)
-        self.window.show_all()
+        self.setup_card_shell("calendar", main_box, 470)
+
+    def apply_widget_options(self, _width, scale):
+        show_controls = bool(
+            self.app.config.get("calendar_show_controls", True)
+        )
+        self.today_button.set_visible(show_controls)
+        self.prev_button.set_visible(show_controls)
+        self.next_button.set_visible(show_controls)
+        row_height = max(18, int(round(24.0 * scale)))
+        for child in self.day_grid.get_children():
+            child.set_size_request(0, row_height)
 
     def _on_prev_clicked(self, _button):
         self._shift_month(-1)
@@ -3737,7 +4922,20 @@ class CalendarCard:
             day = start + datetime.timedelta(days=index)
             label = make_label(str(day.day), "cal-day", xalign=0.5)
             label.set_yalign(0.5)
-            label.set_size_request(0, 24)
+            label.set_size_request(
+                0,
+                max(
+                    18,
+                    int(
+                        round(
+                            24.0
+                            * self._widget_map_value(
+                                "widget_scale", 1.0
+                            )
+                        )
+                    ),
+                ),
+            )
             context = label.get_style_context()
             if day.month != self.view_month:
                 context.add_class("cal-day-other")
@@ -3754,7 +4952,7 @@ class CalendarCard:
         self.window.destroy()
 
 
-class DeepSeekCard:
+class DeepSeekCard(CardCustomizationMixin):
     def __init__(self, app, monitor):
         self.app = app
         self.window = create_layer_window(
@@ -3776,7 +4974,9 @@ class DeepSeekCard:
 
         hours = app.config["deepseek_window_hours"]
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.header = header
         title = make_label(f"DEEPSEEK · LAST {hours}H", "title")
+        self.title = title
         title.set_hexpand(True)
         header.pack_start(title, True, True, 0)
         header.pack_end(
@@ -3807,8 +5007,19 @@ class DeepSeekCard:
         self.footer = make_label("Loading DeepSeek usage...", "footer")
         main_box.pack_start(self.footer, False, False, 0)
 
-        self.window.add(main_box)
-        self.window.show_all()
+        self.setup_card_shell("deepseek", main_box, 600)
+
+    def apply_widget_options(self, _width, _scale):
+        show_details = bool(
+            self.app.config.get("deepseek_show_details", True)
+        )
+        for label in self.details.values():
+            label.set_visible(show_details)
+        try:
+            hours = int(self.app.config.get("deepseek_window_hours", 24))
+        except (TypeError, ValueError):
+            hours = 24
+        self.title.set_text(f"DEEPSEEK · LAST {hours}H")
 
     def _reset(self):
         for value_label in self.values.values():
@@ -3869,7 +5080,7 @@ class DeepSeekCard:
         self.window.destroy()
 
 
-class DiskCard:
+class DiskCard(CardCustomizationMixin):
     def __init__(self, app, monitor):
         self.app = app
         self.data = None
@@ -3885,6 +5096,7 @@ class DiskCard:
         main_box.get_style_context().add_class("card")
 
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.header = header
         title = make_label("DISK", "title")
         title.set_hexpand(True)
         header.pack_start(title, True, True, 0)
@@ -3903,6 +5115,7 @@ class DiskCard:
         pie_column = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL, spacing=2
         )
+        self.pie_column = pie_column
         self.pie_chart = Gtk.DrawingArea()
         self.pie_chart.set_size_request(150, 104)
         self.pie_chart.connect("draw", self._on_pie_draw)
@@ -3935,8 +5148,20 @@ class DiskCard:
         self.footer = make_label("Scanning largest files...", "footer")
         main_box.pack_start(self.footer, False, False, 0)
 
-        self.window.add(main_box)
-        self.window.show_all()
+        self.setup_card_shell("disk", main_box, 600)
+
+    def apply_widget_options(self, _width, scale):
+        self.pie_chart.set_size_request(
+            max(80, int(round(150.0 * scale))),
+            max(50, int(round(104.0 * scale))),
+        )
+        self.pie_column.set_visible(
+            bool(self.app.config.get("disk_show_pie", True))
+        )
+        show_files = bool(self.app.config.get("disk_show_files", True))
+        self.files_heading.set_visible(show_files)
+        self.files_label.set_visible(show_files)
+        self.pie_chart.queue_draw()
 
     def update(self, data: dict):
         self.data = data
@@ -4042,14 +5267,15 @@ class DiskCard:
         height = widget.get_allocated_height()
         if width < 20 or height < 20:
             return False
-        depth = 13.0
-        radius_x = min(width * 0.38, 56.0)
+        scale = self._widget_map_value("widget_scale", 1.0)
+        depth = 13.0 * scale
+        radius_x = min(width * 0.38, 56.0 * scale)
         radius_y = radius_x * 0.50
         center_x = width / 2.0
         center_y = (height - depth) / 2.0
 
         colors = self.app.colors or {}
-        accent = colors.get("accent", "#7daea3")
+        accent = resolve_widget_accent(colors, self.app.config, "disk")
         foreground = colors.get("foreground", "#d4be98")
         opacity = max(0.0, min(1.0, self.app.opacity))
 
@@ -4140,10 +5366,1941 @@ class DiskCard:
         self.window.destroy()
 
 
-class BatteryCard:
+class TodoCard(CardCustomizationMixin):
+    def __init__(self, app, monitor):
+        self.app = app
+        self._rendering = False
+        self._rendered_show_completed = bool(
+            app.config.get("todo_show_completed", True)
+        )
+        self.window = create_layer_window(
+            monitor,
+            "omarchy-todo-widget",
+            460,
+            {
+                GtkLayerShell.Edge.TOP: True,
+                GtkLayerShell.Edge.LEFT: True,
+            },
+            {
+                GtkLayerShell.Edge.TOP: app.config["margins"]["top"],
+                GtkLayerShell.Edge.LEFT: app.config["margins"]["left"],
+            },
+        )
+        GtkLayerShell.set_keyboard_mode(
+            self.window, GtkLayerShell.KeyboardMode.ON_DEMAND
+        )
+        self.window.set_accept_focus(True)
+
+        main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        main_box.get_style_context().add_class("card")
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.header = header
+        title = make_label("TO DO", "title")
+        title.set_hexpand(True)
+        header.pack_start(title, True, True, 0)
+        header.pack_end(
+            make_update_button(
+                lambda: self.app.refresh_widget("todo"),
+                "Reload to-do list",
+            ),
+            False,
+            False,
+            0,
+        )
+        main_box.pack_start(header, False, False, 0)
+
+        add_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.add_entry = Gtk.Entry()
+        self.add_entry.set_placeholder_text("Add a task")
+        self.add_entry.set_max_length(200)
+        self.add_entry.set_tooltip_text("Press Enter to add")
+        self.add_entry.set_hexpand(True)
+        self.add_entry.get_style_context().add_class("todo-add-entry")
+        self.add_entry.connect("activate", self._on_add_activate)
+        add_button = Gtk.Button(label="Add")
+        add_button.set_relief(Gtk.ReliefStyle.NONE)
+        add_button.set_can_focus(False)
+        add_button.set_focus_on_click(False)
+        add_button.get_style_context().add_class("yt-btn")
+        add_button.connect("clicked", self._on_add_clicked)
+        add_row.pack_start(self.add_entry, True, True, 0)
+        add_row.pack_start(add_button, False, False, 0)
+        main_box.pack_start(add_row, False, False, 0)
+
+        self.empty_label = make_label("No tasks yet", "footer")
+        self.empty_label.set_xalign(0.0)
+        main_box.pack_start(self.empty_label, False, False, 0)
+
+        self.scroll = Gtk.ScrolledWindow()
+        self.scroll.set_policy(
+            Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC
+        )
+        self.scroll.set_max_content_height(240)
+        self.scroll.set_propagate_natural_height(True)
+        self.scroll.get_style_context().add_class("todo-scroll")
+        self.rows_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.scroll.add(self.rows_box)
+        main_box.pack_start(self.scroll, False, False, 0)
+
+        self.setup_card_shell("todo", main_box, 460)
+        self.render()
+
+    def apply_widget_options(self, _width, scale):
+        try:
+            rows = int(self.app.config.get("todo_visible_rows", 8))
+        except (TypeError, ValueError):
+            rows = 8
+        rows = min(30, max(2, rows))
+        self.scroll.set_max_content_height(
+            max(60, int(round(rows * 30.0 * scale)))
+        )
+        show_completed = bool(
+            self.app.config.get("todo_show_completed", True)
+        )
+        if show_completed != self._rendered_show_completed:
+            self._rendered_show_completed = show_completed
+            self.render()
+
+    def _refresh_geometry(self):
+        self.app.refresh_bubble_geometry()
+        return False
+
+    def render(self):
+        self._rendering = True
+        try:
+            for child in list(self.rows_box.get_children()):
+                child.destroy()
+            todos = self.app.todos
+            show_completed = bool(
+                self.app.config.get("todo_show_completed", True)
+            )
+            self._rendered_show_completed = show_completed
+            visible_todos = [
+                item
+                for item in todos
+                if show_completed or not item.get("done", False)
+            ]
+            for item in visible_todos:
+                todo_id = item["id"]
+                done = bool(item.get("done", False))
+                row = Gtk.Box(
+                    orientation=Gtk.Orientation.HORIZONTAL, spacing=5
+                )
+                check = Gtk.CheckButton()
+                check.set_active(done)
+                check.set_can_focus(False)
+                check.set_tooltip_text(
+                    "Mark incomplete" if done else "Mark complete"
+                )
+                check.get_style_context().add_class("todo-check")
+                check.connect("toggled", self._on_todo_toggled, todo_id)
+                entry = Gtk.Entry()
+                entry.set_text(item["text"])
+                entry.set_hexpand(True)
+                entry.set_max_length(200)
+                entry.set_tooltip_text("Edit task")
+                entry.get_style_context().add_class("todo-entry")
+                if done:
+                    entry.get_style_context().add_class("done")
+                entry.connect(
+                    "changed", self._on_todo_text_changed, todo_id
+                )
+                entry.connect(
+                    "focus-out-event", self._on_todo_focus_out, todo_id
+                )
+                entry.connect(
+                    "activate", self._on_todo_entry_activate, todo_id
+                )
+                delete = Gtk.Button()
+                delete.set_relief(Gtk.ReliefStyle.NONE)
+                delete.set_can_focus(False)
+                delete.set_focus_on_click(False)
+                delete.set_tooltip_text("Delete task")
+                delete.get_style_context().add_class("update-btn")
+                delete.get_style_context().add_class("todo-delete")
+                delete.add(
+                    Gtk.Image.new_from_icon_name(
+                        "user-trash-symbolic", Gtk.IconSize.MENU
+                    )
+                )
+                delete.connect(
+                    "clicked", self._on_todo_delete_clicked, todo_id
+                )
+                row.pack_start(check, False, False, 0)
+                row.pack_start(entry, True, True, 0)
+                row.pack_end(delete, False, False, 0)
+                self.rows_box.pack_start(row, False, False, 0)
+            if visible_todos:
+                self.empty_label.hide()
+                self.rows_box.show_all()
+                self.scroll.show_all()
+            else:
+                self.scroll.hide()
+                self.empty_label.set_text(
+                    "No open tasks" if todos else "No tasks yet"
+                )
+                self.empty_label.show()
+            self.window.queue_resize()
+        finally:
+            self._rendering = False
+        GLib.timeout_add(80, self._refresh_geometry)
+
+    def _on_add_activate(self, _entry):
+        self._add_from_entry()
+
+    def _on_add_clicked(self, _button):
+        self._add_from_entry()
+
+    def _add_from_entry(self):
+        if self.app.add_todo(self.add_entry.get_text()):
+            self.add_entry.set_text("")
+        self.add_entry.grab_focus()
+
+    def _on_todo_toggled(self, button, todo_id):
+        if self._rendering:
+            return
+        self.app.set_todo_done(todo_id, bool(button.get_active()))
+
+    def _on_todo_text_changed(self, entry, todo_id):
+        if self._rendering:
+            return
+        text = entry.get_text()
+        if text.strip():
+            self.app.set_todo_text(todo_id, text)
+
+    def _normalize_todo_entry(self, entry, todo_id):
+        item = self.app.get_todo(todo_id)
+        if item is None:
+            return
+        if not entry.get_text().strip():
+            entry.set_text(item["text"])
+        elif entry.get_text() != item["text"]:
+            entry.set_text(item["text"])
+
+    def _on_todo_focus_out(self, entry, _event, todo_id):
+        if self._rendering:
+            return False
+        self._normalize_todo_entry(entry, todo_id)
+        return False
+
+    def _on_todo_entry_activate(self, entry, todo_id):
+        if self._rendering:
+            return
+        self._normalize_todo_entry(entry, todo_id)
+
+    def _on_todo_delete_clicked(self, _button, todo_id):
+        self.app.delete_todo(todo_id)
+
+    def destroy(self):
+        self.window.destroy()
+
+
+class ClockCard(CardCustomizationMixin):
+    CARD_WIDTH_EXTRA = 50
+
+    def __init__(self, app, monitor):
+        self.app = app
+        self.monitor = monitor
+        self.size = self._configured_size()
+        self.resizing = False
+        self.resize_start_size = self.size
+        self.resize_start_pointer = (0.0, 0.0)
+        self.canvas_width, self.canvas_height = self._canvas_dimensions(
+            self.size
+        )
+        self._syncing_menu = False
+        self.menu_scales = {}
+        self.menu_values = {}
+        self.menu_switches = {}
+        self.menu_color_buttons = {}
+        self.menu_numeral_buttons = {}
+        self.menu_zone_buttons = {}
+        self.menu_layout_buttons = {}
+        self.menu_window = None
+        self._geometry_refresh_timer_id = None
+        self._timer_id = None
+        self.window = create_layer_window(
+            monitor,
+            "omarchy-clock-widget",
+            self._window_width(self.canvas_width),
+            {
+                GtkLayerShell.Edge.TOP: True,
+                GtkLayerShell.Edge.LEFT: True,
+            },
+            {
+                GtkLayerShell.Edge.TOP: app.config["margins"]["top"],
+                GtkLayerShell.Edge.LEFT: app.config["margins"]["left"],
+            },
+        )
+        self.frame = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, spacing=6
+        )
+        self.frame.get_style_context().add_class("card")
+        self.bind_card_frame("clock", self.frame)
+        header = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL, spacing=4
+        )
+        self.header = header
+        title = make_label("CLOCK", "title")
+        title.set_hexpand(True)
+        header.pack_start(title, True, True, 0)
+        self.menu_button = Gtk.Button()
+        self.menu_button.set_relief(Gtk.ReliefStyle.NONE)
+        self.menu_button.set_can_focus(False)
+        self.menu_button.set_focus_on_click(False)
+        self.menu_button.set_tooltip_text("Clock settings")
+        self.menu_button.get_style_context().add_class("update-btn")
+        self.menu_button.add(
+            Gtk.Image.new_from_icon_name(
+                "emblem-system-symbolic", Gtk.IconSize.BUTTON
+            )
+        )
+        self.menu_button.connect("clicked", self._on_menu_clicked)
+        header.pack_end(self.menu_button, False, False, 0)
+        self.frame.pack_start(header, False, False, 0)
+        self.canvas = Gtk.DrawingArea()
+        self.canvas.set_size_request(
+            self.canvas_width, self.canvas_height
+        )
+        self.canvas.set_halign(Gtk.Align.CENTER)
+        self.canvas.connect("draw", self._on_draw)
+        self.frame.pack_start(self.canvas, False, False, 0)
+        self.overlay = Gtk.Overlay()
+        self.overlay.add(self.frame)
+        self.resize_handle = Gtk.Button()
+        self.resize_handle.set_relief(Gtk.ReliefStyle.NONE)
+        self.resize_handle.set_can_focus(False)
+        self.resize_handle.set_focus_on_click(False)
+        self.resize_handle.set_size_request(30, 30)
+        self.resize_handle.set_halign(Gtk.Align.END)
+        self.resize_handle.set_valign(Gtk.Align.END)
+        self.resize_handle.set_tooltip_text("Drag to resize")
+        self.resize_handle.get_style_context().add_class(
+            "card-resize-handle"
+        )
+        self.resize_handle.connect(
+            "pressed", self._on_clock_resize_pressed
+        )
+        self.resize_handle.connect(
+            "button-release-event",
+            self._on_clock_resize_release_event,
+        )
+        self.overlay.add_overlay(self.resize_handle)
+        self.window.add(self.overlay)
+        self.window.show_all()
+        self.apply_config()
+        GLib.timeout_add(120, self._apply_clock_resize_cursor)
+        self._timer_id = GLib.timeout_add(100, self._on_clock_tick)
+
+    def apply_card_customization(self):
+        self._apply_shared_visibility()
+        self.window.queue_resize()
+        self._schedule_geometry_refresh()
+        self.canvas.queue_draw()
+
+    def _apply_clock_resize_cursor(self):
+        try:
+            cursor = Gdk.Cursor.new_from_name(
+                self.resize_handle.get_display(), "nwse-resize"
+            )
+            self.resize_handle.get_window().set_cursor(cursor)
+        except Exception:
+            pass
+        return False
+
+    def _on_clock_resize_pressed(self, _button):
+        owner = getattr(self, "_bubble_owner", None)
+        if owner is None:
+            return
+        field, bubble = owner
+        if bubble.get("dragging") or bubble.get("resizing"):
+            return
+        cursor = hyprland_cursor_pos()
+        if cursor is None:
+            return
+        self.resizing = True
+        self.resize_start_size = self.size
+        self.resize_start_pointer = (float(cursor[0]), float(cursor[1]))
+        bubble["resizing"] = True
+        bubble["vx"] = 0.0
+        bubble["vy"] = 0.0
+        field._start_button_monitor()
+        field.wake()
+        self.app.ensure_animation()
+        LOGGER.info(
+            "Clock resize started %dpx at %s",
+            self.size,
+            self.resize_start_pointer,
+        )
+
+    def _on_clock_resize_release_event(self, _button, event):
+        if event.button != 1:
+            return False
+        owner = getattr(self, "_bubble_owner", None)
+        if owner is None:
+            return False
+        field, bubble = owner
+        if field.button_devices:
+            return False
+        if bubble.get("resizing"):
+            field._finish_resize(bubble)
+            field.wake()
+            self.app.ensure_animation()
+        return False
+
+    def resize_motion(self, pointer_x, pointer_y):
+        if not self.resizing:
+            return
+        start_x, start_y = self.resize_start_pointer
+        dx = float(pointer_x) - start_x
+        dy = float(pointer_y) - start_y
+        delta = round((dx + dy) / 2.0)
+        size = min(
+            CLOCK_MAX_SIZE,
+            max(CLOCK_MIN_SIZE, int(self.resize_start_size + delta)),
+        )
+        if size != self.size:
+            self.app.apply_clock_option("clock_size", size)
+
+    def finish_resize(self):
+        if not self.resizing:
+            return
+        self.resizing = False
+        self.app._save_config_now()
+        self.app.refresh_bubble_geometry()
+        LOGGER.info("Clock resize finished %dpx", self.size)
+
+    def _configured_size(self):
+        try:
+            value = float(
+                self.app.config.get("clock_size", CLOCK_DEFAULT_SIZE)
+            )
+        except (TypeError, ValueError):
+            value = CLOCK_DEFAULT_SIZE
+        return int(
+            round(min(CLOCK_MAX_SIZE, max(CLOCK_MIN_SIZE, value)))
+        )
+
+    def _zone_mode(self):
+        value = str(
+            self.app.config.get("clock_zone_mode", "local")
+        )
+        if value not in CLOCK_ZONE_VALUES:
+            value = "local"
+        return value
+
+    def _clock_layout(self):
+        value = str(
+            self.app.config.get("clock_layout", "horizontal")
+        )
+        if value not in CLOCK_LAYOUT_VALUES:
+            value = "horizontal"
+        return value
+
+    def _show_labels(self):
+        return bool(self.app.config.get("clock_show_labels", True))
+
+    def _show_date(self):
+        return bool(self.app.config.get("clock_show_date", False))
+
+    def _show_face_fill(self):
+        return bool(self.app.config.get("clock_face_fill", True))
+
+    def _text_extra(self):
+        extra = 0
+        if self._show_labels():
+            extra += CLOCK_LABEL_BAND
+        if self._show_date():
+            extra += CLOCK_DATE_BAND
+        return extra
+
+    def _dual_gap(self, size):
+        return max(14, int(round(size * 0.07)))
+
+    def _canvas_dimensions(self, size=None):
+        if size is None:
+            size = self._configured_size()
+        extra = self._text_extra()
+        if self._zone_mode() == "both":
+            gap = self._dual_gap(size)
+            if self._clock_layout() == "vertical":
+                return size, 2 * (size + extra) + gap
+            return 2 * size + gap, size + extra
+        return size, size + extra
+
+    def _window_width(self, canvas_width):
+        return int(canvas_width) + self.CARD_WIDTH_EXTRA
+
+    def _widget_opacity(self):
+        try:
+            value = float(
+                self.app.config.get("clock_widget_opacity", 1.0)
+            )
+        except (TypeError, ValueError):
+            value = 1.0
+        return min(1.0, max(0.1, value))
+
+    def _color_rgb(self):
+        value = str(self.app.config.get("clock_color", "theme"))
+        if value not in CLOCK_COLOR_VALUES or value == "theme":
+            value = self.app.colors.get("accent", "#7daea3")
+        return _hex_to_rgb(value)
+
+    def _numeral_style(self):
+        value = str(
+            self.app.config.get("clock_numerals", "arabic")
+        )
+        if value not in CLOCK_NUMERAL_VALUES:
+            value = "arabic"
+        return value
+
+    def _show_ticks(self):
+        return bool(self.app.config.get("clock_show_ticks", True))
+
+    def _show_seconds(self):
+        return bool(self.app.config.get("clock_show_seconds", True))
+
+    def _smooth_seconds(self):
+        return bool(
+            self.app.config.get("clock_smooth_seconds", True)
+        )
+
+    def _local_now(self):
+        if CLOCK_LOCAL_TZ is not None:
+            return datetime.datetime.now(CLOCK_LOCAL_TZ)
+        fallback = datetime.timezone(datetime.timedelta(hours=9))
+        return datetime.datetime.now(fallback)
+
+    def _toronto_now(self):
+        if CLOCK_TORONTO_TZ is not None:
+            return datetime.datetime.now(CLOCK_TORONTO_TZ)
+        fallback = datetime.timezone(datetime.timedelta(hours=-5))
+        return datetime.datetime.now(fallback)
+
+    def _active_views(self):
+        local_now = self._local_now()
+        mode = self._zone_mode()
+        if mode == "both":
+            return [
+                ("LOCAL", local_now),
+                ("TORONTO", self._toronto_now()),
+            ]
+        if mode == "toronto":
+            return [("TORONTO", self._toronto_now())]
+        return [("LOCAL", local_now)]
+
+    def _apply_widget_opacity(self):
+        try:
+            self.frame.set_opacity(self._widget_opacity())
+        except Exception:
+            LOGGER.exception("Could not apply clock widget opacity")
+
+    def apply_config(self):
+        size = self._configured_size()
+        canvas_width, canvas_height = self._canvas_dimensions(size)
+        if (
+            canvas_width != self.canvas_width
+            or canvas_height != self.canvas_height
+        ):
+            self.canvas_width = canvas_width
+            self.canvas_height = canvas_height
+            self.canvas.set_size_request(
+                canvas_width, canvas_height
+            )
+            self.window.set_size_request(
+                self._window_width(canvas_width), -1
+            )
+            self.window.queue_resize()
+            self._schedule_geometry_refresh()
+        self.size = size
+        self._apply_widget_opacity()
+        self.canvas.queue_draw()
+
+    def _schedule_geometry_refresh(self):
+        if self._geometry_refresh_timer_id is not None:
+            return
+        self._geometry_refresh_timer_id = GLib.timeout_add(
+            80, self._refresh_geometry
+        )
+
+    def _refresh_geometry(self):
+        self._geometry_refresh_timer_id = None
+        try:
+            self.app.refresh_bubble_geometry()
+        except Exception:
+            LOGGER.exception("Could not refresh clock geometry")
+        return False
+
+    def _on_clock_tick(self):
+        try:
+            visible = self.window.get_visible()
+        except Exception:
+            return True
+        owner = getattr(self, "_bubble_owner", None)
+        monitor_visible = (
+            owner[0].monitor_visible if owner is not None else True
+        )
+        if (
+            visible
+            and monitor_visible
+            and self.app.any_desktop_visible
+            and self.app._widget_visible("clock")
+        ):
+            self.canvas.queue_draw()
+        return True
+
+    def _on_menu_clicked(self, _button):
+        if self.menu_window is None:
+            self.app._close_matrix_menus()
+            self.app._close_clock_menus()
+            self._build_menu()
+            self.app.close_control_options()
+            self.menu_window.show_all()
+            return
+        if self.menu_window.get_visible():
+            self.menu_window.hide()
+        else:
+            self.app._close_matrix_menus()
+            self.app._close_clock_menus()
+            self.app.close_control_options()
+            self.sync_menu_controls()
+            self.menu_window.show_all()
+
+    def _on_menu_close(self, _button):
+        self.close_menu()
+
+    def close_menu(self):
+        if (
+            self.menu_window is not None
+            and self.menu_window.get_visible()
+        ):
+            self.menu_window.hide()
+
+    def _on_menu_option_changed(self, scale, key: str):
+        if self._syncing_menu:
+            return
+        try:
+            value = float(scale.get_value())
+        except (TypeError, ValueError):
+            return
+        self.app.apply_clock_option(key, value)
+
+    def _on_menu_color_clicked(self, _button, color_value: str):
+        if self._syncing_menu:
+            return
+        self.app.apply_clock_option("clock_color", color_value)
+
+    def _on_menu_numeral_clicked(self, _button, numeral_value: str):
+        if self._syncing_menu:
+            return
+        self.app.apply_clock_option("clock_numerals", numeral_value)
+
+    def _on_menu_zone_clicked(self, _button, zone_value: str):
+        if self._syncing_menu:
+            return
+        self.app.apply_clock_option("clock_zone_mode", zone_value)
+
+    def _on_menu_layout_clicked(self, _button, layout_value: str):
+        if self._syncing_menu:
+            return
+        self.app.apply_clock_option("clock_layout", layout_value)
+
+    def _on_menu_switch_changed(self, switch, _pspec, key: str):
+        if self._syncing_menu:
+            return
+        self.app.apply_clock_option(key, bool(switch.get_active()))
+
+    def sync_menu_controls(self):
+        if self.menu_window is None:
+            return
+        self._syncing_menu = True
+        try:
+            for key, scale in self.menu_scales.items():
+                definition = CLOCK_OPTION_MAP.get(key)
+                default = float(
+                    DEFAULT_CONFIG.get(
+                        key,
+                        definition[2] if definition is not None else 0.0,
+                    )
+                )
+                try:
+                    value = float(self.app.config.get(key, default))
+                except (TypeError, ValueError):
+                    value = default
+                scale.set_value(value)
+                label = self.menu_values.get(key)
+                if label is not None:
+                    label.set_text(
+                        self.app._format_clock_option_value(key, value)
+                    )
+            current_color = str(
+                self.app.config.get("clock_color", "theme")
+            )
+            for color_value, button in self.menu_color_buttons.items():
+                context = button.get_style_context()
+                if color_value == current_color:
+                    context.add_class("active")
+                else:
+                    context.remove_class("active")
+            current_zone = self._zone_mode()
+            for zone_value, button in self.menu_zone_buttons.items():
+                context = button.get_style_context()
+                if zone_value == current_zone:
+                    context.add_class("active")
+                else:
+                    context.remove_class("active")
+            current_layout = self._clock_layout()
+            for layout_value, button in self.menu_layout_buttons.items():
+                context = button.get_style_context()
+                if layout_value == current_layout:
+                    context.add_class("active")
+                else:
+                    context.remove_class("active")
+                button.set_sensitive(current_zone == "both")
+            current_numeral = self._numeral_style()
+            for numeral_value, button in self.menu_numeral_buttons.items():
+                context = button.get_style_context()
+                if numeral_value == current_numeral:
+                    context.add_class("active")
+                else:
+                    context.remove_class("active")
+            for key, switch in self.menu_switches.items():
+                switch.set_active(
+                    bool(
+                        self.app.config.get(
+                            key, DEFAULT_CONFIG.get(key, True)
+                        )
+                    )
+                )
+            smooth = self.menu_switches.get("clock_smooth_seconds")
+            if smooth is not None:
+                smooth.set_sensitive(self._show_seconds())
+        finally:
+            self._syncing_menu = False
+
+    def _build_menu(self):
+        window = create_top_center_window(
+            self.monitor, "omarchy-clock-options", 390, 86
+        )
+        GtkLayerShell.set_keyboard_mode(
+            window, GtkLayerShell.KeyboardMode.ON_DEMAND
+        )
+        window.set_accept_focus(True)
+        menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        menu.get_style_context().add_class("options-panel")
+        header = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL, spacing=8
+        )
+        title = make_label("ANALOG CLOCK", "options-title")
+        title.set_hexpand(True)
+        header.pack_start(title, True, True, 0)
+        close = Gtk.Button(label="Close")
+        close.set_relief(Gtk.ReliefStyle.NONE)
+        close.set_can_focus(False)
+        close.set_focus_on_click(False)
+        close.get_style_context().add_class("option-close")
+        close.connect("clicked", self._on_menu_close)
+        header.pack_end(close, False, False, 0)
+        menu.pack_start(header, False, False, 0)
+        menu.pack_start(
+            make_label("TIME ZONES", "options-section"),
+            False,
+            False,
+            0,
+        )
+        zone_row = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL, spacing=6
+        )
+        zone_label = make_label("Time zones", "option-label")
+        zone_label.set_hexpand(True)
+        zone_row.pack_start(zone_label, True, True, 0)
+        for zone_value, zone_text in CLOCK_ZONE_OPTIONS:
+            button = Gtk.Button(label=zone_text)
+            button.set_relief(Gtk.ReliefStyle.NONE)
+            button.set_can_focus(False)
+            button.set_focus_on_click(False)
+            button.get_style_context().add_class("range-btn")
+            button.connect(
+                "clicked",
+                self._on_menu_zone_clicked,
+                zone_value,
+            )
+            zone_row.pack_start(button, False, False, 0)
+            self.menu_zone_buttons[zone_value] = button
+        menu.pack_start(zone_row, False, False, 0)
+        layout_row = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL, spacing=6
+        )
+        layout_label = make_label("Layout", "option-label")
+        layout_label.set_hexpand(True)
+        layout_row.pack_start(layout_label, True, True, 0)
+        for layout_value, layout_text in CLOCK_LAYOUT_OPTIONS:
+            button = Gtk.Button(label=layout_text)
+            button.set_relief(Gtk.ReliefStyle.NONE)
+            button.set_can_focus(False)
+            button.set_focus_on_click(False)
+            button.get_style_context().add_class("range-btn")
+            button.connect(
+                "clicked",
+                self._on_menu_layout_clicked,
+                layout_value,
+            )
+            layout_row.pack_start(button, False, False, 0)
+            self.menu_layout_buttons[layout_value] = button
+        menu.pack_start(layout_row, False, False, 0)
+        menu.pack_start(
+            make_label("APPEARANCE", "options-section"),
+            False,
+            False,
+            0,
+        )
+        color_row = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL, spacing=6
+        )
+        color_label = make_label("Color", "option-label")
+        color_label.set_hexpand(True)
+        color_row.pack_start(color_label, True, True, 0)
+        for color_value, color_name, color_class in CLOCK_COLOR_OPTIONS:
+            swatch = Gtk.Button()
+            swatch.set_relief(Gtk.ReliefStyle.NONE)
+            swatch.set_can_focus(False)
+            swatch.set_focus_on_click(False)
+            swatch.set_size_request(22, 22)
+            swatch.set_tooltip_text(color_name)
+            swatch.get_style_context().add_class("clock-swatch")
+            swatch.get_style_context().add_class(color_class)
+            swatch.connect(
+                "clicked",
+                self._on_menu_color_clicked,
+                color_value,
+            )
+            color_row.pack_start(swatch, False, False, 0)
+            self.menu_color_buttons[color_value] = swatch
+        menu.pack_start(color_row, False, False, 0)
+        for (
+            option_key,
+            label,
+            lower,
+            upper,
+            step,
+            digits,
+            _unit,
+        ) in CLOCK_OPTION_DEFS:
+            row = Gtk.Box(
+                orientation=Gtk.Orientation.VERTICAL, spacing=1
+            )
+            heading = Gtk.Box(
+                orientation=Gtk.Orientation.HORIZONTAL, spacing=8
+            )
+            name_label = make_label(label, "option-label")
+            name_label.set_hexpand(True)
+            value_label = make_label("", "option-value", xalign=1.0)
+            heading.pack_start(name_label, True, True, 0)
+            heading.pack_end(value_label, False, False, 0)
+            value = float(
+                self.app.config.get(
+                    option_key, DEFAULT_CONFIG.get(option_key, lower)
+                )
+            )
+            adjustment = Gtk.Adjustment(
+                value=value,
+                lower=lower,
+                upper=upper,
+                step_increment=step,
+                page_increment=max(
+                    step, (upper - lower) / 10.0
+                ),
+                page_size=0,
+            )
+            scale = Gtk.Scale(
+                orientation=Gtk.Orientation.HORIZONTAL,
+                adjustment=adjustment,
+            )
+            scale.set_draw_value(False)
+            scale.set_digits(digits)
+            scale.set_hexpand(True)
+            scale.set_can_focus(False)
+            scale.get_style_context().add_class("option-scale")
+            scale.connect(
+                "value-changed",
+                self._on_menu_option_changed,
+                option_key,
+            )
+            value_label.set_text(
+                self.app._format_clock_option_value(
+                    option_key, value
+                )
+            )
+            row.pack_start(heading, False, False, 0)
+            row.pack_start(scale, False, False, 0)
+            menu.pack_start(row, False, False, 0)
+            self.menu_scales[option_key] = scale
+            self.menu_values[option_key] = value_label
+        numeral_row = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL, spacing=6
+        )
+        numeral_label = make_label("Numerals", "option-label")
+        numeral_label.set_hexpand(True)
+        numeral_row.pack_start(numeral_label, True, True, 0)
+        for numeral_value, numeral_text in CLOCK_NUMERAL_OPTIONS:
+            button = Gtk.Button(label=numeral_text)
+            button.set_relief(Gtk.ReliefStyle.NONE)
+            button.set_can_focus(False)
+            button.set_focus_on_click(False)
+            button.get_style_context().add_class("range-btn")
+            button.connect(
+                "clicked",
+                self._on_menu_numeral_clicked,
+                numeral_value,
+            )
+            numeral_row.pack_start(button, False, False, 0)
+            self.menu_numeral_buttons[numeral_value] = button
+        menu.pack_start(numeral_row, False, False, 0)
+
+        def add_switch_row(key, label_text):
+            row = Gtk.Box(
+                orientation=Gtk.Orientation.HORIZONTAL, spacing=8
+            )
+            name_label = make_label(label_text, "option-label")
+            name_label.set_hexpand(True)
+            switch = Gtk.Switch()
+            switch.set_active(
+                bool(
+                    self.app.config.get(
+                        key, DEFAULT_CONFIG.get(key, True)
+                    )
+                )
+            )
+            switch.set_can_focus(False)
+            switch.get_style_context().add_class("option-switch")
+            switch.connect(
+                "notify::active",
+                self._on_menu_switch_changed,
+                key,
+            )
+            row.pack_start(name_label, True, True, 0)
+            row.pack_end(switch, False, False, 0)
+            menu.pack_start(row, False, False, 0)
+            self.menu_switches[key] = switch
+
+        add_switch_row("clock_face_fill", "Dial fill")
+        menu.pack_start(
+            make_label("DISPLAY", "options-section"),
+            False,
+            False,
+            0,
+        )
+        for key, label_text in (
+            ("clock_show_labels", "Show time labels"),
+            ("clock_show_date", "Show date"),
+            ("clock_show_ticks", "Show tick marks"),
+            ("clock_show_seconds", "Show second hand"),
+            ("clock_smooth_seconds", "Smooth second hand"),
+        ):
+            add_switch_row(key, label_text)
+        window.add(menu)
+        window.show_all()
+        window.hide()
+        self.menu_window = window
+        self.sync_menu_controls()
+
+    def _on_draw(self, widget, cr):
+        width = widget.get_allocated_width()
+        height = widget.get_allocated_height()
+        if width <= 1 or height <= 1:
+            return False
+        opacity = min(1.0, max(0.0, float(self.app.opacity)))
+        foreground = _hex_to_rgb(
+            self.app.colors.get("foreground", "#d4be98")
+        )
+        background = _hex_to_rgb(
+            self.app.colors.get("background", "#282828")
+        )
+        red, green, blue = self._color_rgb()
+
+        def set_color(rgb, alpha):
+            cr.set_source_rgba(
+                rgb[0] / 255.0,
+                rgb[1] / 255.0,
+                rgb[2] / 255.0,
+                max(0.0, min(1.0, alpha * opacity)),
+            )
+
+        def draw_centered_text(
+            text, x, y, font_size, rgb, alpha, bold=False
+        ):
+            cr.select_font_face(
+                CLOCK_FONT_FAMILY,
+                cairo.FONT_SLANT_NORMAL,
+                cairo.FONT_WEIGHT_BOLD
+                if bold
+                else cairo.FONT_WEIGHT_NORMAL,
+            )
+            cr.set_font_size(font_size)
+            extents = cr.text_extents(text)
+            set_color(rgb, alpha)
+            cr.move_to(
+                x - extents.width / 2.0 - extents.x_bearing,
+                y - extents.height / 2.0 - extents.y_bearing,
+            )
+            cr.show_text(text)
+
+        def draw_dial(cx, cy, radius, moment):
+            cr.new_path()
+            if self._show_face_fill():
+                cr.arc(cx, cy, radius, 0.0, math.tau)
+                set_color(background, 0.45)
+                cr.fill_preserve()
+                set_color((red, green, blue), 0.38)
+                cr.set_line_width(max(1.2, radius * 0.012))
+                cr.stroke()
+                cr.arc(cx, cy, radius * 0.93, 0.0, math.tau)
+                set_color(foreground, 0.10)
+                cr.set_line_width(1.0)
+                cr.stroke()
+            else:
+                cr.arc(cx, cy, radius, 0.0, math.tau)
+                set_color((red, green, blue), 0.32)
+                cr.set_line_width(max(1.0, radius * 0.010))
+                cr.stroke()
+
+            if self._show_ticks():
+                outer = radius * 0.95
+                cr.set_line_cap(cairo.LINE_CAP_BUTT)
+                for index in range(60):
+                    major = index % 5 == 0
+                    angle = index * math.tau / 60.0
+                    inner = outer - (
+                        radius * 0.10 if major else radius * 0.048
+                    )
+                    cr.set_line_width(
+                        max(2.0, radius * 0.018)
+                        if major
+                        else max(1.0, radius * 0.007)
+                    )
+                    if major:
+                        set_color((red, green, blue), 0.85)
+                    else:
+                        set_color(foreground, 0.34)
+                    cr.move_to(
+                        cx + math.sin(angle) * inner,
+                        cy - math.cos(angle) * inner,
+                    )
+                    cr.line_to(
+                        cx + math.sin(angle) * outer,
+                        cy - math.cos(angle) * outer,
+                    )
+                    cr.stroke()
+
+            numeral_style = self._numeral_style()
+            if numeral_style != "none":
+                cr.select_font_face(
+                    CLOCK_FONT_FAMILY,
+                    cairo.FONT_SLANT_NORMAL,
+                    cairo.FONT_WEIGHT_BOLD,
+                )
+                if numeral_style == "roman":
+                    labels = (
+                        "I",
+                        "II",
+                        "III",
+                        "IV",
+                        "V",
+                        "VI",
+                        "VII",
+                        "VIII",
+                        "IX",
+                        "X",
+                        "XI",
+                        "XII",
+                    )
+                    font_size = max(8.5, radius * 0.095)
+                    numeral_radius = radius * 0.70
+                else:
+                    labels = tuple(
+                        str(value) for value in range(1, 13)
+                    )
+                    font_size = max(11.0, radius * 0.17)
+                    numeral_radius = radius * 0.72
+                cr.set_font_size(font_size)
+                set_color(foreground, 0.88)
+                for number, label in enumerate(labels, start=1):
+                    angle = number * math.tau / 12.0
+                    x = cx + math.sin(angle) * numeral_radius
+                    y = cy - math.cos(angle) * numeral_radius
+                    extents = cr.text_extents(label)
+                    cr.move_to(
+                        x - extents.width / 2.0 - extents.x_bearing,
+                        y - extents.height / 2.0 - extents.y_bearing,
+                    )
+                    cr.show_text(label)
+
+            seconds = moment.second + moment.microsecond / 1000000.0
+            minutes = moment.minute + seconds / 60.0
+            hours = (moment.hour % 12) + minutes / 60.0
+            hour_angle = hours / 12.0 * math.tau
+            minute_angle = minutes / 60.0 * math.tau
+            second_value = (
+                seconds
+                if self._smooth_seconds()
+                else float(moment.second)
+            )
+            second_angle = second_value / 60.0 * math.tau
+
+            def draw_hand(angle, length, tail, line_width, alpha, rgb):
+                cr.set_line_cap(cairo.LINE_CAP_ROUND)
+                cr.set_line_width(line_width)
+                set_color(rgb, alpha)
+                cr.move_to(
+                    cx - math.sin(angle) * tail,
+                    cy + math.cos(angle) * tail,
+                )
+                cr.line_to(
+                    cx + math.sin(angle) * length,
+                    cy - math.cos(angle) * length,
+                )
+                cr.stroke()
+
+            draw_hand(
+                hour_angle,
+                radius * 0.48,
+                0.0,
+                max(4.0, radius * 0.055),
+                0.95,
+                (red, green, blue),
+            )
+            draw_hand(
+                minute_angle,
+                radius * 0.72,
+                0.0,
+                max(2.5, radius * 0.032),
+                0.98,
+                (red, green, blue),
+            )
+            if self._show_seconds():
+                draw_hand(
+                    second_angle,
+                    radius * 0.83,
+                    radius * 0.16,
+                    max(1.2, radius * 0.011),
+                    0.95,
+                    (red, green, blue),
+                )
+            cr.arc(cx, cy, max(2.5, radius * 0.03), 0.0, math.tau)
+            set_color((red, green, blue), 0.95)
+            cr.fill()
+
+        views = self._active_views()
+        size = self.size
+        extra = self._text_extra()
+        gap = self._dual_gap(size)
+        stacked = (
+            len(views) == 2 and self._clock_layout() == "vertical"
+        )
+        offset_x = (width - self.canvas_width) / 2.0
+        offset_y = (height - self.canvas_height) / 2.0
+        radius = max(12.0, size / 2.0 - max(2.0, size * 0.015))
+        label_font_size = max(10.0, min(14.0, size * 0.055))
+        date_font_size = max(8.0, min(10.5, size * 0.04))
+        for index, (label, moment) in enumerate(views):
+            if len(views) == 1:
+                cell_x = 0.0
+                cell_y = 0.0
+            elif stacked:
+                cell_x = 0.0
+                cell_y = index * (size + extra + gap)
+            else:
+                cell_x = index * (size + gap)
+                cell_y = 0.0
+            cx = offset_x + cell_x + size / 2.0
+            cy = offset_y + cell_y + size / 2.0
+            draw_dial(cx, cy, radius, moment)
+            text_extra = 0.0
+            if self._show_labels():
+                draw_centered_text(
+                    label,
+                    cx,
+                    offset_y + cell_y + size + CLOCK_LABEL_BAND / 2.0,
+                    label_font_size,
+                    (red, green, blue),
+                    0.85,
+                    bold=True,
+                )
+                text_extra = CLOCK_LABEL_BAND
+            if self._show_date():
+                date_text = moment.strftime("%a %d %b").upper()
+                draw_centered_text(
+                    date_text,
+                    cx,
+                    offset_y
+                    + cell_y
+                    + size
+                    + text_extra
+                    + CLOCK_DATE_BAND / 2.0,
+                    date_font_size,
+                    foreground,
+                    0.55,
+                )
+        return False
+
+    def destroy(self):
+        if self._timer_id is not None:
+            try:
+                GLib.source_remove(self._timer_id)
+            except Exception:
+                pass
+            self._timer_id = None
+        if self._geometry_refresh_timer_id is not None:
+            try:
+                GLib.source_remove(
+                    self._geometry_refresh_timer_id
+                )
+            except Exception:
+                pass
+            self._geometry_refresh_timer_id = None
+        if self.menu_window is not None:
+            self.menu_window.destroy()
+            self.menu_window = None
+        self.window.destroy()
+
+
+class MatrixCard(CardCustomizationMixin):
+    CHARSET = MATRIX_CHARSET
+    FONT_FAMILY = MATRIX_FONT_FAMILY
+
+    def __init__(self, app, monitor):
+        self.app = app
+        self.monitor = monitor
+        try:
+            width = float(
+                app.config.get("matrix_width", MATRIX_DEFAULT_WIDTH)
+            )
+            height = float(
+                app.config.get("matrix_height", MATRIX_DEFAULT_HEIGHT)
+            )
+        except (TypeError, ValueError):
+            width = float(MATRIX_DEFAULT_WIDTH)
+            height = float(MATRIX_DEFAULT_HEIGHT)
+        self.width, self.height = self._clamp_size(width, height)
+        self.columns = []
+        self.columns_count = 0
+        self.rows_count = 0
+        self.cell_width = 0
+        self.cell_height = 0
+        self.resizing = False
+        self.resize_start_width = self.width
+        self.resize_start_height = self.height
+        self.resize_start_pointer = (0.0, 0.0)
+        self._syncing_menu = False
+        self.menu_scales = {}
+        self.menu_values = {}
+        self.menu_color_buttons = {}
+        self.menu_popover = None
+        self.window = create_layer_window(
+            monitor,
+            "omarchy-matrix-widget",
+            self.width,
+            {
+                GtkLayerShell.Edge.TOP: True,
+                GtkLayerShell.Edge.LEFT: True,
+            },
+            {
+                GtkLayerShell.Edge.TOP: app.config["margins"]["top"],
+                GtkLayerShell.Edge.LEFT: app.config["margins"]["left"],
+            },
+        )
+        self.window.set_size_request(self.width, self.height)
+
+        self.overlay = Gtk.Overlay()
+        self.frame = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.frame.get_style_context().add_class("matrix-card")
+        self.bind_card_frame("matrix", self.frame)
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.header = header
+        title = make_label("MATRIX", "title")
+        title.set_hexpand(True)
+        header.pack_start(title, True, True, 0)
+        header.pack_end(
+            make_update_button(
+                lambda: self.app.refresh_widget("matrix"),
+                "Restart matrix rain",
+            ),
+            False,
+            False,
+            0,
+        )
+        self.menu_button = Gtk.Button()
+        self.menu_button.set_relief(Gtk.ReliefStyle.NONE)
+        self.menu_button.set_can_focus(False)
+        self.menu_button.set_focus_on_click(False)
+        self.menu_button.set_tooltip_text("Matrix settings")
+        self.menu_button.get_style_context().add_class("update-btn")
+        self.menu_button.add(
+            Gtk.Image.new_from_icon_name(
+                "emblem-system-symbolic", Gtk.IconSize.BUTTON
+            )
+        )
+        self.menu_button.connect("clicked", self._on_menu_clicked)
+        header.pack_end(self.menu_button, False, False, 0)
+        self.frame.pack_start(header, False, False, 0)
+        self.canvas = Gtk.DrawingArea()
+        self.canvas.set_hexpand(True)
+        self.canvas.set_vexpand(True)
+        self.canvas.set_size_request(120, 64)
+        self.canvas.connect("draw", self._on_draw)
+        self.frame.pack_start(self.canvas, True, True, 0)
+        self.overlay.add(self.frame)
+
+        self.resize_handle = Gtk.Button()
+        self.resize_handle.set_relief(Gtk.ReliefStyle.NONE)
+        self.resize_handle.set_can_focus(False)
+        self.resize_handle.set_focus_on_click(False)
+        self.resize_handle.set_size_request(30, 30)
+        self.resize_handle.set_halign(Gtk.Align.END)
+        self.resize_handle.set_valign(Gtk.Align.END)
+        self.resize_handle.set_tooltip_text("Drag to resize")
+        self.resize_handle.get_style_context().add_class(
+            "matrix-resize-handle"
+        )
+        self.resize_handle.connect(
+            "pressed", self._on_resize_button_pressed
+        )
+        self.resize_handle.connect(
+            "button-release-event", self._on_resize_release_event
+        )
+        self.overlay.add_overlay(self.resize_handle)
+        self.window.add(self.overlay)
+        self.window.show_all()
+        self.window.set_size_request(self.width, self.height)
+        self._set_resize_cursor()
+        self.apply_widget_opacity()
+
+    def apply_card_customization(self):
+        self._apply_shared_visibility()
+        self._schedule_card_geometry_refresh()
+        self.canvas.queue_draw()
+
+    def _set_resize_cursor(self):
+        try:
+            cursor = Gdk.Cursor.new_from_name(
+                self.resize_handle.get_display(), "nwse-resize"
+            )
+            self.resize_handle.get_window().set_cursor(cursor)
+        except Exception:
+            pass
+
+    def _clamp_size(self, width, height):
+        owner = getattr(self, "_bubble_owner", None)
+        if owner is not None:
+            field = owner[0]
+            max_width = int(field.width - 2.0 * field.side_inset)
+            max_height = int(
+                field.height - field.top_inset - field.bottom_inset
+            )
+        else:
+            geometry = self.monitor.get_geometry()
+            max_width = int(geometry.width - 20)
+            max_height = int(geometry.height - 46)
+        max_width = max(1, max_width)
+        max_height = max(1, max_height)
+        min_width = min(MATRIX_MIN_WIDTH, max_width)
+        min_height = min(MATRIX_MIN_HEIGHT, max_height)
+        return (
+            int(min(max_width, max(min_width, float(width)))),
+            int(min(max_height, max(min_height, float(height)))),
+        )
+
+    def bubble_size(self):
+        return self.width, self.height
+
+    def _font_size(self):
+        try:
+            return round(
+                float(
+                    self.app.config.get("matrix_glyph_size", 13.0)
+                ),
+                1,
+            )
+        except (TypeError, ValueError):
+            return 13.0
+
+    def _cell_width(self):
+        return max(8.0, self._font_size() + 1.0)
+
+    def _cell_height(self):
+        return max(10.0, self._font_size() + 3.0)
+
+    def _density(self):
+        try:
+            value = float(self.app.config.get("matrix_density", 0.65))
+        except (TypeError, ValueError):
+            value = 0.65
+        return min(10.0, max(0.0, value))
+
+    def _speed(self):
+        try:
+            value = float(self.app.config.get("matrix_speed", 1.0))
+        except (TypeError, ValueError):
+            value = 1.0
+        return min(3.0, max(0.25, value))
+
+    def _fade(self):
+        try:
+            value = float(self.app.config.get("matrix_fade", 0.65))
+        except (TypeError, ValueError):
+            value = 0.65
+        return min(10.0, max(0.0, value))
+
+    def _rain_opacity(self):
+        try:
+            value = float(self.app.config.get("matrix_opacity", 0.90))
+        except (TypeError, ValueError):
+            value = 0.90
+        return self.app.opacity * min(10.0, max(0.0, value))
+
+    def _randomness(self):
+        try:
+            value = float(
+                self.app.config.get("matrix_randomness", 1.0)
+            )
+        except (TypeError, ValueError):
+            value = 1.0
+        return min(1.0, max(0.0, value))
+
+    def _widget_opacity(self):
+        try:
+            value = float(
+                self.app.config.get("matrix_widget_opacity", 1.0)
+            )
+        except (TypeError, ValueError):
+            value = 1.0
+        return min(1.0, max(0.1, value))
+
+    def apply_widget_opacity(self):
+        try:
+            self.frame.set_opacity(self._widget_opacity())
+        except Exception:
+            LOGGER.exception("Could not apply matrix widget opacity")
+
+    def apply_config(self):
+        self.apply_widget_opacity()
+        self.apply_density()
+        self.canvas.queue_draw()
+
+    def _color_rgb(self):
+        value = str(self.app.config.get("matrix_color", "theme"))
+        if value not in MATRIX_COLOR_VALUES or value == "theme":
+            value = self.app.colors.get("accent", "#7daea3")
+        return _hex_to_rgb(value)
+
+    def config_changed(self, key: str):
+        if key == "matrix_density":
+            self.apply_density()
+        elif key == "matrix_widget_opacity":
+            self.apply_widget_opacity()
+        self.canvas.queue_draw()
+
+    def _on_menu_clicked(self, _button):
+        if self.menu_popover is None:
+            self.app._close_matrix_menus()
+            self.app._close_clock_menus()
+            self._build_menu()
+            self.app.close_control_options()
+            self.menu_popover.popup()
+            return
+        if self.menu_popover.get_visible():
+            self.menu_popover.popdown()
+        else:
+            self.app._close_matrix_menus()
+            self.app._close_clock_menus()
+            self.app.close_control_options()
+            self.sync_menu_controls()
+            self.menu_popover.popup()
+
+    def _on_menu_close(self, _button):
+        if self.menu_popover is not None:
+            self.menu_popover.popdown()
+
+    def _on_menu_option_changed(self, scale, key: str):
+        if self._syncing_menu:
+            return
+        try:
+            value = float(scale.get_value())
+        except (TypeError, ValueError):
+            return
+        self.app.apply_matrix_option(key, value)
+
+    def _on_menu_color_clicked(self, _button, color_value: str):
+        if self._syncing_menu:
+            return
+        self.app.apply_matrix_color(color_value)
+
+    def sync_menu_controls(self):
+        if self.menu_popover is None:
+            return
+        self._syncing_menu = True
+        try:
+            for key, scale in self.menu_scales.items():
+                definition = MATRIX_OPTION_MAP.get(key)
+                default = float(
+                    DEFAULT_CONFIG.get(
+                        key, definition[2] if definition is not None else 0.0
+                    )
+                )
+                try:
+                    value = float(self.app.config.get(key, default))
+                except (TypeError, ValueError):
+                    value = default
+                scale.set_value(value)
+                label = self.menu_values.get(key)
+                if label is not None:
+                    label.set_text(
+                        self.app._format_matrix_option_value(key, value)
+                    )
+            current = str(self.app.config.get("matrix_color", "theme"))
+            for color_value, button in self.menu_color_buttons.items():
+                context = button.get_style_context()
+                if color_value == current:
+                    context.add_class("active")
+                else:
+                    context.remove_class("active")
+        finally:
+            self._syncing_menu = False
+
+    def _build_menu(self):
+        popover = Gtk.Popover()
+        popover.set_relative_to(self.menu_button)
+        popover.set_position(Gtk.PositionType.BOTTOM)
+        popover.set_modal(False)
+        popover.get_style_context().add_class("matrix-popover")
+        menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        menu.set_size_request(350, -1)
+        menu.get_style_context().add_class("matrix-menu")
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        title = make_label("MATRIX RAIN", "options-title")
+        title.set_hexpand(True)
+        header.pack_start(title, True, True, 0)
+        close = Gtk.Button(label="Close")
+        close.set_relief(Gtk.ReliefStyle.NONE)
+        close.set_can_focus(False)
+        close.set_focus_on_click(False)
+        close.get_style_context().add_class("option-close")
+        close.connect("clicked", self._on_menu_close)
+        header.pack_end(close, False, False, 0)
+        menu.pack_start(header, False, False, 0)
+        menu.pack_start(
+            make_label("CUSTOMIZE", "options-section"),
+            False,
+            False,
+            0,
+        )
+        color_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        color_label = make_label("Color", "option-label")
+        color_label.set_hexpand(True)
+        color_row.pack_start(color_label, True, True, 0)
+        for color_value, color_name, color_class in MATRIX_COLOR_OPTIONS:
+            swatch = Gtk.Button()
+            swatch.set_relief(Gtk.ReliefStyle.NONE)
+            swatch.set_can_focus(False)
+            swatch.set_focus_on_click(False)
+            swatch.set_size_request(22, 22)
+            swatch.set_tooltip_text(color_name)
+            swatch.get_style_context().add_class("matrix-swatch")
+            swatch.get_style_context().add_class(color_class)
+            swatch.connect(
+                "clicked",
+                self._on_menu_color_clicked,
+                color_value,
+            )
+            color_row.pack_start(swatch, False, False, 0)
+            self.menu_color_buttons[color_value] = swatch
+        menu.pack_start(color_row, False, False, 0)
+        for (
+            option_key,
+            label,
+            lower,
+            upper,
+            step,
+            digits,
+            _unit,
+        ) in MATRIX_OPTION_DEFS:
+            row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+            heading = Gtk.Box(
+                orientation=Gtk.Orientation.HORIZONTAL, spacing=8
+            )
+            name_label = make_label(label, "option-label")
+            name_label.set_hexpand(True)
+            value_label = make_label("", "option-value", xalign=1.0)
+            heading.pack_start(name_label, True, True, 0)
+            heading.pack_end(value_label, False, False, 0)
+            value = float(
+                self.app.config.get(
+                    option_key, DEFAULT_CONFIG.get(option_key, lower)
+                )
+            )
+            adjustment = Gtk.Adjustment(
+                value=value,
+                lower=lower,
+                upper=upper,
+                step_increment=step,
+                page_increment=max(step, (upper - lower) / 10.0),
+                page_size=0,
+            )
+            scale = Gtk.Scale(
+                orientation=Gtk.Orientation.HORIZONTAL,
+                adjustment=adjustment,
+            )
+            scale.set_draw_value(False)
+            scale.set_digits(digits)
+            scale.set_hexpand(True)
+            scale.set_can_focus(False)
+            scale.get_style_context().add_class("option-scale")
+            scale.connect(
+                "value-changed",
+                self._on_menu_option_changed,
+                option_key,
+            )
+            value_label.set_text(
+                self.app._format_matrix_option_value(option_key, value)
+            )
+            row.pack_start(heading, False, False, 0)
+            row.pack_start(scale, False, False, 0)
+            menu.pack_start(row, False, False, 0)
+            self.menu_scales[option_key] = scale
+            self.menu_values[option_key] = value_label
+        popover.add(menu)
+        popover.show_all()
+        self.menu_popover = popover
+        self.sync_menu_controls()
+
+    def set_size(self, width, height):
+        width, height = self._clamp_size(width, height)
+        self.width = width
+        self.height = height
+        self.window.set_size_request(width, height)
+        self.window.queue_resize()
+        owner = getattr(self, "_bubble_owner", None)
+        if owner is not None:
+            field, bubble = owner
+            bubble["w"] = float(width)
+            bubble["h"] = float(height)
+            bubble["mass"] = max(1.0, (width * height) / 100000.0)
+            x, y = field._clamp(bubble, bubble["x"], bubble["y"])
+            bubble["x"] = x
+            bubble["y"] = y
+            field._apply(bubble, force=True)
+        self.canvas.queue_draw()
+
+    def _on_resize_button_pressed(self, _button):
+        owner = getattr(self, "_bubble_owner", None)
+        if owner is None:
+            return
+        field, bubble = owner
+        if bubble.get("dragging") or bubble.get("resizing"):
+            return
+        cursor = hyprland_cursor_pos()
+        if cursor is None:
+            return
+        self.resizing = True
+        self.resize_start_width = self.width
+        self.resize_start_height = self.height
+        self.resize_start_pointer = (float(cursor[0]), float(cursor[1]))
+        bubble["resizing"] = True
+        bubble["vx"] = 0.0
+        bubble["vy"] = 0.0
+        field._start_button_monitor()
+        field.wake()
+        self.app.ensure_animation()
+        LOGGER.info(
+            "Matrix resize started %.0fx%.0f at %s",
+            self.width,
+            self.height,
+            self.resize_start_pointer,
+        )
+
+    def _on_resize_release_event(self, _button, event):
+        if event.button != 1:
+            return False
+        owner = getattr(self, "_bubble_owner", None)
+        if owner is None:
+            return False
+        field, bubble = owner
+        if field.button_devices:
+            return False
+        if bubble.get("resizing"):
+            field._finish_resize(bubble)
+            field.wake()
+            self.app.ensure_animation()
+        return False
+
+    def resize_motion(self, pointer_x, pointer_y):
+        if not self.resizing:
+            return
+        start_x, start_y = self.resize_start_pointer
+        width = self.resize_start_width + (float(pointer_x) - start_x)
+        height = self.resize_start_height + (float(pointer_y) - start_y)
+        self.app.set_matrix_size(width, height)
+
+    def finish_resize(self):
+        if not self.resizing:
+            return
+        self.resizing = False
+        self.app._save_config_now()
+        LOGGER.info("Matrix resize finished %.0fx%.0f", self.width, self.height)
+
+    def should_animate(self):
+        if not self.app.any_desktop_visible:
+            return False
+        if not self.app._widget_visible("matrix"):
+            return False
+        try:
+            if not self.window.get_visible():
+                return False
+        except Exception:
+            return False
+        owner = getattr(self, "_bubble_owner", None)
+        if owner is not None and not owner[0].monitor_visible:
+            return False
+        return True
+
+    def _trail_length(self, drop):
+        scale = 0.45 + 0.85 * self._fade()
+        return max(3, int(round(drop.get("base_trail", 12) * scale)))
+
+    def _restart_drop(self, drop, initial: bool = False):
+        rows = max(1, self.rows_count)
+        randomness = self._randomness()
+        drop["base_trail"] = max(
+            3,
+            int(
+                round(
+                    12.0
+                    + random.uniform(-5.0, 10.0) * randomness
+                )
+            ),
+        )
+        if initial:
+            drop["head"] = random.uniform(
+                -float(self._trail_length(drop)), float(rows)
+            )
+        else:
+            drop["head"] = random.uniform(-float(rows) * 0.5, 0.0)
+        drop["speed"] = max(
+            4.0,
+            14.5 + random.uniform(-7.5, 7.5) * randomness,
+        )
+        drop["brightness"] = (
+            1.0 - 0.45 * randomness * random.random()
+        )
+        drop["delay"] = 0.0
+        drop["last_row"] = int(drop["head"])
+        drop["chars"] = [
+            random.choice(self.CHARSET) for _ in range(rows + 43)
+        ]
+
+    def _new_column(self):
+        return {"threshold": random.random(), "drops": []}
+
+    def apply_density(self):
+        density = self._density()
+        base = int(math.floor(density))
+        fraction = density - base
+        required_chars = max(1, self.rows_count) + 43
+        for column in self.columns:
+            threshold = float(column.get("threshold", 1.0))
+            if density <= 1.0:
+                count = 1 if threshold < density else 0
+            else:
+                count = base + (1 if threshold < fraction else 0)
+            drops = column.setdefault("drops", [])
+            while len(drops) > count:
+                drops.pop()
+            while len(drops) < count:
+                drop = {}
+                self._restart_drop(drop, initial=True)
+                drops.append(drop)
+            for drop in drops:
+                missing = required_chars - len(drop["chars"])
+                if missing > 0:
+                    drop["chars"].extend(
+                        random.choice(self.CHARSET) for _ in range(missing)
+                    )
+        self.canvas.queue_draw()
+
+    def _ensure_columns(self, width, height):
+        cell_width = self._cell_width()
+        cell_height = self._cell_height()
+        columns_count = max(1, int(width // cell_width))
+        rows = max(1, int(height // cell_height))
+        if (
+            columns_count == self.columns_count
+            and rows == self.rows_count
+            and cell_width == self.cell_width
+            and cell_height == self.cell_height
+        ):
+            return
+        columns = []
+        for index in range(columns_count):
+            if index < len(self.columns):
+                columns.append(self.columns[index])
+            else:
+                columns.append(self._new_column())
+        self.columns = columns
+        self.columns_count = columns_count
+        self.rows_count = rows
+        self.cell_width = cell_width
+        self.cell_height = cell_height
+        self.apply_density()
+
+    def reset_rain(self):
+        self.columns = []
+        self.columns_count = 0
+        self.rows_count = 0
+        self.cell_width = 0
+        self.cell_height = 0
+        self.canvas.queue_draw()
+
+    def tick(self, dt):
+        width = self.canvas.get_allocated_width()
+        height = self.canvas.get_allocated_height()
+        if width <= 1 or height <= 1:
+            return
+        self._ensure_columns(width, height)
+        speed_scale = self._speed()
+        randomness = self._randomness()
+        for column in self.columns:
+            for drop in column.get("drops", []):
+                if drop.get("delay", 0.0) > 0.0:
+                    drop["delay"] = max(0.0, drop["delay"] - dt)
+                    if drop["delay"] <= 0.0:
+                        self._restart_drop(drop)
+                    continue
+                drop["head"] += drop["speed"] * dt * speed_scale
+                row_index = int(drop["head"])
+                if row_index != drop["last_row"]:
+                    drop["last_row"] = row_index
+                    if row_index >= 0 and drop["chars"]:
+                        drop["chars"][
+                            row_index % len(drop["chars"])
+                        ] = random.choice(self.CHARSET)
+                if (
+                    drop["head"] - self._trail_length(drop)
+                    > self.rows_count
+                ):
+                    delay = random.random() * 2.5 * randomness
+                    if delay > 0.01:
+                        drop["delay"] = delay
+                        drop["head"] = -9999.0
+                        drop["last_row"] = int(drop["head"])
+                    else:
+                        self._restart_drop(drop)
+        self.canvas.queue_draw()
+
+    def _on_draw(self, widget, cr):
+        width = widget.get_allocated_width()
+        height = widget.get_allocated_height()
+        if width <= 1 or height <= 1:
+            return False
+        self._ensure_columns(width, height)
+        red, green, blue = self._color_rgb()
+        opacity = self._rain_opacity()
+        font_size = self._font_size()
+        cell_width = self.cell_width
+        cell_height = self.cell_height
+        fade_exponent = max(
+            0.35, 1.5 - 0.8 * (self._fade() - 1.0)
+        )
+        cr.select_font_face(
+            self.FONT_FAMILY,
+            cairo.FONT_SLANT_NORMAL,
+            cairo.FONT_WEIGHT_BOLD,
+        )
+        cr.set_font_size(font_size)
+        rows = self.rows_count
+        for column_index, column in enumerate(self.columns):
+            drops = column.get("drops", [])
+            if not drops:
+                continue
+            x = (
+                column_index * cell_width
+                + max(1, (cell_width - font_size) // 2)
+            )
+            for drop in drops:
+                head = drop["head"]
+                trail = max(1, self._trail_length(drop))
+                chars = drop["chars"]
+                brightness = float(drop.get("brightness", 1.0))
+                if not chars:
+                    continue
+                row_start = max(0, int(math.floor(head - trail)) + 1)
+                row_end = min(rows - 1, int(math.floor(head)))
+                if row_start > row_end:
+                    continue
+                for row in range(row_start, row_end + 1):
+                    distance = head - row
+                    if distance < 0.0 or distance >= trail:
+                        continue
+                    if distance < 1.0:
+                        mix = 0.78
+                        render_red = red + (255 - red) * mix
+                        render_green = green + (255 - green) * mix
+                        render_blue = blue + (255 - blue) * mix
+                        alpha = min(
+                            1.0, 0.95 * opacity * brightness
+                        )
+                    else:
+                        fade = max(0.0, 1.0 - distance / trail)
+                        render_red = red
+                        render_green = green
+                        render_blue = blue
+                        alpha = min(
+                            1.0,
+                            (
+                                0.08 + 0.86 * (fade ** fade_exponent)
+                            )
+                            * opacity
+                            * brightness,
+                        )
+                    cr.set_source_rgba(
+                        render_red / 255.0,
+                        render_green / 255.0,
+                        render_blue / 255.0,
+                        alpha,
+                    )
+                    cr.move_to(
+                        x,
+                        row * cell_height
+                        + font_size
+                        + max(1, (cell_height - font_size) // 2),
+                    )
+                    cr.show_text(chars[row % len(chars)])
+        cr.set_source_rgba(
+            red / 255.0,
+            green / 255.0,
+            blue / 255.0,
+            min(1.0, 0.55 * opacity),
+        )
+        cr.set_line_width(1.2)
+        for index in range(3):
+            offset = index * 4
+            cr.move_to(width - 9 - offset, height - 3)
+            cr.line_to(width - 3, height - 9 - offset)
+            cr.stroke()
+        return False
+
+    def destroy(self):
+        if self.menu_popover is not None:
+            self.menu_popover.popdown()
+            self.menu_popover.destroy()
+            self.menu_popover = None
+        self.window.destroy()
+
+
+class BatteryCard(CardCustomizationMixin):
     def __init__(self, app, monitor):
         self.app = app
         self.data = None
+        self._chart_points = []
         self.window = create_layer_window(
             monitor,
             "omarchy-battery-widget",
@@ -4161,10 +7318,33 @@ class BatteryCard:
         main_box.get_style_context().add_class("card")
 
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.header = header
         title = make_label("BATTERY", "title")
         title.set_hexpand(True)
         header.pack_start(title, True, True, 0)
-        header.pack_end(
+        history_tabs = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL, spacing=4
+        )
+        self.history_buttons = {}
+        for value, label, _title, _seconds in BATTERY_HISTORY_OPTIONS:
+            button = Gtk.Button(label=label)
+            button.set_relief(Gtk.ReliefStyle.NONE)
+            button.set_can_focus(False)
+            button.set_focus_on_click(False)
+            button.set_tooltip_text(
+                "Drain history: last " + _title.lower()
+            )
+            button.get_style_context().add_class("range-btn")
+            button.connect(
+                "clicked", self._on_history_clicked, value
+            )
+            history_tabs.pack_start(button, False, False, 0)
+            self.history_buttons[value] = button
+        header_right = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL, spacing=4
+        )
+        header_right.pack_start(history_tabs, False, False, 0)
+        header_right.pack_start(
             make_update_button(
                 lambda: self.app.refresh_widget("battery"),
                 "Update battery",
@@ -4173,6 +7353,7 @@ class BatteryCard:
             False,
             0,
         )
+        header.pack_end(header_right, False, False, 0)
         main_box.pack_start(header, False, False, 0)
 
         summary = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
@@ -4200,21 +7381,96 @@ class BatteryCard:
             grid.attach(detail_label, 2, row_index, 1, 1)
         main_box.pack_start(grid, False, False, 0)
 
+        self.chart_section = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, spacing=0
+        )
         self.chart = Gtk.DrawingArea()
         self.chart.set_size_request(520, 58)
         self.chart.connect("draw", self._on_draw)
-        main_box.pack_start(self.chart, False, False, 0)
-        main_box.pack_start(
-            make_label("DRAIN HISTORY · LAST 5 MIN", "footer"),
-            False,
-            False,
-            0,
+        self.chart_section.pack_start(self.chart, False, False, 0)
+        self.history_label = make_label(
+            "DRAIN HISTORY · LAST 5 MIN", "footer"
         )
+        self.chart_section.pack_start(
+            self.history_label, False, False, 0
+        )
+        main_box.pack_start(self.chart_section, False, False, 0)
         self.footer = make_label("", "footer")
         main_box.pack_start(self.footer, False, False, 0)
 
-        self.window.add(main_box)
-        self.window.show_all()
+        self.setup_card_shell("battery", main_box, 600)
+
+    def _history_interval(self):
+        value = str(
+            self.app.config.get(
+                "battery_history_interval", BATTERY_HISTORY_DEFAULT
+            )
+        )
+        if value not in BATTERY_HISTORY_MAP:
+            value = BATTERY_HISTORY_DEFAULT
+        return BATTERY_HISTORY_MAP[value]
+
+    @staticmethod
+    def _downsample(points, maximum=800):
+        if len(points) <= maximum:
+            return list(points)
+        step = len(points) / float(maximum)
+        sampled = [
+            points[int(index * step)] for index in range(maximum)
+        ]
+        if points:
+            sampled[-1] = points[-1]
+        return sampled
+
+    def _visible_history(self, data):
+        interval = self._history_interval()
+        seconds = float(interval[3])
+        sampled_at = float(data.get("sampled_at") or time.time())
+        cutoff = sampled_at - seconds
+        points = []
+        history = data.get("history") or []
+        for entry in history:
+            if (
+                isinstance(entry, (list, tuple))
+                and len(entry) >= 2
+                and isinstance(entry[0], (int, float))
+                and isinstance(entry[1], (int, float))
+            ):
+                stamp = float(entry[0])
+                if stamp >= cutoff:
+                    points.append((stamp, float(entry[1])))
+        return points
+
+    def _on_history_clicked(self, _button, value):
+        self.app.apply_widget_custom_setting(
+            self.widget_key, "battery_history_interval", value
+        )
+
+    def apply_widget_options(self, width, scale):
+        current_interval = self._history_interval()[0]
+        for value, button in self.history_buttons.items():
+            context = button.get_style_context()
+            if value == current_interval:
+                context.add_class("active")
+            else:
+                context.remove_class("active")
+        self.history_label.set_text(
+            "DRAIN HISTORY · LAST " + self._history_interval()[2]
+        )
+        chart_height = max(28, int(round(58.0 * scale)))
+        chart_width = max(160, int(round(width - 48.0 * scale)))
+        self.chart.set_size_request(chart_width, chart_height)
+        self.chart_section.set_visible(
+            bool(self.app.config.get("battery_show_chart", True))
+        )
+        show_details = bool(
+            self.app.config.get("battery_show_details", True)
+        )
+        for label in self.details.values():
+            label.set_visible(show_details)
+        self.chart.queue_draw()
+        if isinstance(self.data, dict):
+            self.update(self.data)
 
     @staticmethod
     def _fmt_value(value, digits=1, suffix=""):
@@ -4225,6 +7481,7 @@ class BatteryCard:
     def update(self, data: dict):
         self.data = data
         if not isinstance(data, dict) or not data.get("ok"):
+            self._chart_points = []
             self.percent_label.set_text("--")
             self.status_label.set_text("No battery found")
             self.substatus_label.set_text("")
@@ -4264,9 +7521,19 @@ class BatteryCard:
         )
 
         power = data.get("power_w")
-        avg = data.get("avg_power_w")
-        low = data.get("min_power_w")
-        high = data.get("max_power_w")
+        history_points = self._visible_history(data)
+        self._chart_points = self._downsample(history_points)
+        history_values = [value for _stamp, value in history_points]
+        avg = (
+            sum(history_values) / len(history_values)
+            if history_values
+            else None
+        )
+        low = min(history_values) if history_values else None
+        high = max(history_values) if history_values else None
+        self.history_label.set_text(
+            "DRAIN HISTORY · LAST " + self._history_interval()[2]
+        )
         self.values["DRAIN"].set_text(
             self._fmt_value(power, 1, " W")
         )
@@ -4341,10 +7608,11 @@ class BatteryCard:
             return False
         colors = self.app.colors or {}
         foreground = colors.get("foreground", "#d4be98")
-        accent = colors.get("accent", "#7daea3")
+        accent = resolve_widget_accent(colors, self.app.config, "battery")
         fr, fg, fb = _hex_to_rgb(foreground)
         ar, ag, ab = _hex_to_rgb(accent)
         opacity = self.app.opacity
+        scale = self._widget_map_value("widget_scale", 1.0)
         cr.set_line_width(1.0)
         for fraction in (0.25, 0.5, 0.75):
             cr.set_source_rgba(
@@ -4353,20 +7621,7 @@ class BatteryCard:
             cr.move_to(0.0, height * fraction)
             cr.line_to(width, height * fraction)
             cr.stroke()
-        history = (
-            data.get("history")
-            if isinstance(data, dict) and data.get("ok")
-            else []
-        )
-        points = []
-        for entry in history or []:
-            if (
-                isinstance(entry, (list, tuple))
-                and len(entry) >= 2
-                and isinstance(entry[0], (int, float))
-                and isinstance(entry[1], (int, float))
-            ):
-                points.append((float(entry[0]), float(entry[1])))
+        points = self._chart_points if isinstance(data, dict) else []
         if len(points) < 2:
             cr.set_source_rgba(
                 fr / 255.0, fg / 255.0, fb / 255.0, 0.55 * opacity
@@ -4376,7 +7631,7 @@ class BatteryCard:
                 cairo.FONT_SLANT_NORMAL,
                 cairo.FONT_WEIGHT_NORMAL,
             )
-            cr.set_font_size(10)
+            cr.set_font_size(max(8.0, 10.0 * scale))
             cr.move_to(4.0, height / 2.0 + 3.0)
             cr.show_text("Collecting drain history...")
             return False
@@ -4406,16 +7661,17 @@ class BatteryCard:
                 - (value - low) / (high - low) * (height - pad_top - pad_bottom)
             )
 
-        cr.move_to(x_at(points[0][0]), y_at(values[0]))
-        for stamp, value in points[1:]:
-            cr.line_to(x_at(stamp), y_at(value))
-        cr.line_to(x_at(time_end), height)
-        cr.line_to(x_at(time_start), height)
-        cr.close_path()
-        cr.set_source_rgba(
-            ar / 255.0, ag / 255.0, ab / 255.0, 0.14 * opacity
-        )
-        cr.fill()
+        if bool(self.app.config.get("battery_chart_fill", True)):
+            cr.move_to(x_at(points[0][0]), y_at(values[0]))
+            for stamp, value in points[1:]:
+                cr.line_to(x_at(stamp), y_at(value))
+            cr.line_to(x_at(time_end), height)
+            cr.line_to(x_at(time_start), height)
+            cr.close_path()
+            cr.set_source_rgba(
+                ar / 255.0, ag / 255.0, ab / 255.0, 0.14 * opacity
+            )
+            cr.fill()
 
         cr.move_to(x_at(points[0][0]), y_at(values[0]))
         for stamp, value in points[1:]:
@@ -4423,13 +7679,13 @@ class BatteryCard:
         cr.set_source_rgba(
             ar / 255.0, ag / 255.0, ab / 255.0, 0.95 * opacity
         )
-        cr.set_line_width(1.8)
+        cr.set_line_width(max(1.2, 1.8 * scale))
         cr.set_line_join(cairo.LINE_JOIN_ROUND)
         cr.stroke()
         cr.arc(
-            x_at (points[-1][0]),
+            x_at(points[-1][0]),
             y_at(values[-1]),
-            2.5,
+            max(2.0, 2.5 * scale),
             0.0,
             math.tau,
         )
@@ -4440,7 +7696,7 @@ class BatteryCard:
         self.window.destroy()
 
 
-class YouTubeCard:
+class YouTubeCard(CardCustomizationMixin):
     QUALITY_OPTIONS = (
         ("best", "BEST"),
         ("1080", "1080P"),
@@ -4471,6 +7727,7 @@ class YouTubeCard:
         main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
         main_box.get_style_context().add_class("card")
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.header = header
         title = make_label("YOUTUBE", "title")
         title.set_hexpand(True)
         header.pack_start(title, True, True, 0)
@@ -4516,6 +7773,7 @@ class YouTubeCard:
         options_row = Gtk.Box(
             orientation=Gtk.Orientation.HORIZONTAL, spacing=8
         )
+        self.options_row = options_row
         music_label = make_label("Music only", "option-label")
         options_row.pack_start(music_label, False, False, 0)
         self.music_switch = Gtk.Switch()
@@ -4567,9 +7825,18 @@ class YouTubeCard:
         self.destination_label.set_max_width_chars(76)
         main_box.pack_start(self.destination_label, False, False, 0)
 
-        self.window.add(main_box)
-        self.window.show_all()
+        self.setup_card_shell("youtube", main_box, 600)
         self.update(self.app.youtube.data)
+
+    def apply_widget_options(self, _width, _scale):
+        self.options_row.set_visible(
+            bool(self.app.config.get("youtube_show_options", True))
+        )
+        self.destination_label.set_visible(
+            bool(
+                self.app.config.get("youtube_show_destination", True)
+            )
+        )
 
     def _on_paste_clicked(self, _button):
         try:
@@ -4832,7 +8099,10 @@ class BubbleField:
             and self.drag_bubble.get("enabled", True)
         ):
             return True
-        if any(bubble.get("pressed") for bubble in enabled_bubbles):
+        if any(
+            bubble.get("pressed") or bubble.get("resizing")
+            for bubble in enabled_bubbles
+        ):
             return True
         return self.effect_enabled and not self.static
 
@@ -4867,6 +8137,7 @@ class BubbleField:
             "mass": 1.0,
             "enabled": True,
             "dragging": False,
+            "resizing": False,
             "use_ipc": False,
             "grab_dx": 0.0,
             "grab_dy": 0.0,
@@ -4885,10 +8156,18 @@ class BubbleField:
 
     def _measure(self, bubble):
         window = bubble["card"].window
-        try:
-            width, height = window.get_size()
-        except Exception:
-            width = height = 0
+        width = height = 0
+        size_getter = getattr(bubble["card"], "bubble_size", None)
+        if callable(size_getter):
+            try:
+                width, height = size_getter()
+            except Exception:
+                width = height = 0
+        if width <= 10 or height <= 10:
+            try:
+                width, height = window.get_size()
+            except Exception:
+                width = height = 0
         if width <= 10 or height <= 10:
             width = window.get_allocated_width()
             height = window.get_allocated_height()
@@ -4908,6 +8187,53 @@ class BubbleField:
         min_y = self.top_inset
         max_y = max(min_y, self.height - self.bottom_inset - bubble["h"])
         return min(max(x, min_x), max_x), min(max(y, min_y), max_y)
+
+    def _snap_enabled(self):
+        return bool(self.app.config.get("snap_enabled", False))
+
+    def _snap_point(self, bubble, x, y):
+        try:
+            grid = float(
+                self.app.config.get("snap_grid_size", SNAP_GRID_DEFAULT)
+            )
+        except (TypeError, ValueError):
+            grid = float(SNAP_GRID_DEFAULT)
+        grid = max(1.0, grid)
+        if self.app.config.get("snap_centers", False):
+            center_x = float(x) + bubble["w"] / 2.0
+            center_y = float(y) + bubble["h"] / 2.0
+            x = round(center_x / grid) * grid - bubble["w"] / 2.0
+            y = round(center_y / grid) * grid - bubble["h"] / 2.0
+        else:
+            x = round(float(x) / grid) * grid
+            y = round(float(y) / grid) * grid
+        x = float(round(x))
+        y = float(round(y))
+        return self._clamp(bubble, x, y)
+
+    def _snap_bubble(self, bubble):
+        if not self._snap_enabled():
+            return
+        x, y = self._snap_point(bubble, bubble["x"], bubble["y"])
+        bubble["x"], bubble["y"] = x, y
+        bubble["vx"] = 0.0
+        bubble["vy"] = 0.0
+        self._apply(bubble, force=True)
+
+    def snap_all(self):
+        if not self._snap_enabled():
+            return
+        for bubble in self.bubbles:
+            if not bubble.get("enabled", True):
+                continue
+            if (
+                bubble.get("pressed")
+                or bubble.get("dragging")
+                or bubble.get("resizing")
+            ):
+                continue
+            self._snap_bubble(bubble)
+        self._reset_rest()
 
     def initialize(self):
         if self.initialized:
@@ -4941,12 +8267,18 @@ class BubbleField:
             elif key == "calendar":
                 x = (self.width - width) / 2.0
                 y = self.height - self.initial_bottom - height
+            elif key == "matrix":
+                x = (self.width - width) / 2.0
+                y = self.initial_top + 84.0
             elif key == "battery":
                 x = (self.width - width) / 2.0
                 y = (self.height - height) / 2.0 - 150.0
             elif key == "youtube":
                 x = (self.width - width) / 2.0
                 y = (self.height - height) / 2.0 + 150.0
+            elif key == "todo":
+                x = self.initial_left
+                y = self.initial_top + 320.0
             else:
                 x = (self.width - width) / 2.0
                 y = (self.height - height) / 2.0
@@ -4976,7 +8308,11 @@ class BubbleField:
         bubble["last_iy"] = iy
 
     def drag_begin(self, bubble, start_x, start_y):
-        if bubble.get("dragging") or bubble.get("pressed"):
+        if (
+            bubble.get("dragging")
+            or bubble.get("pressed")
+            or bubble.get("resizing")
+        ):
             return
         bubble["pressed"] = True
         bubble["press_x"] = float(start_x)
@@ -5048,11 +8384,34 @@ class BubbleField:
         self.button_release_pending = False
         if self.drag_bubble is not None:
             self._end_drag()
+            for bubble in self.bubbles:
+                if bubble.get("resizing"):
+                    self._finish_resize(bubble)
             return False
+        resized = False
         for bubble in self.bubbles:
             bubble["pressed"] = False
+            if bubble.get("resizing"):
+                self._finish_resize(bubble)
+                resized = True
         self._stop_button_monitor()
+        if resized:
+            self.wake()
+            self.app.ensure_animation()
         return False
+
+    def _finish_resize(self, bubble):
+        if not bubble.get("resizing"):
+            return
+        bubble["resizing"] = False
+        bubble["vx"] = 0.0
+        bubble["vy"] = 0.0
+        finish = getattr(bubble["card"], "finish_resize", None)
+        if callable(finish):
+            try:
+                finish()
+            except Exception:
+                LOGGER.exception("Could not finish widget resize")
 
     def _stop_button_monitor(self):
         context = GLib.MainContext.default()
@@ -5088,6 +8447,7 @@ class BubbleField:
             bubble["use_ipc"] = False
             bubble["vx"] = 0.0
             bubble["vy"] = 0.0
+            self._snap_bubble(bubble)
         self.drag_bubble = None
         self._stop_button_monitor()
         self.wake()
@@ -5134,12 +8494,12 @@ class BubbleField:
             penetration = overlap_y
         inv_a = (
             0.0
-            if (a["dragging"] or a.get("pressed"))
+            if (a["dragging"] or a.get("pressed") or a.get("resizing"))
             else 1.0 / a["mass"]
         )
         inv_b = (
             0.0
-            if (b["dragging"] or b.get("pressed"))
+            if (b["dragging"] or b.get("pressed") or b.get("resizing"))
             else 1.0 / b["mass"]
         )
         total_inv = inv_a + inv_b
@@ -5181,6 +8541,7 @@ class BubbleField:
             bubble.get("enabled", True)
             and (
                 bubble.get("pressed")
+                or bubble.get("resizing")
                 or (bubble["dragging"] and bubble.get("use_ipc"))
             )
             for bubble in self.bubbles
@@ -5191,6 +8552,20 @@ class BubbleField:
             if not bubble.get("enabled", True):
                 bubble["vx"] = 0.0
                 bubble["vy"] = 0.0
+                continue
+            if bubble.get("resizing"):
+                bubble["vx"] = 0.0
+                bubble["vy"] = 0.0
+                resize_motion = getattr(
+                    bubble["card"], "resize_motion", None
+                )
+                if cursor_position is not None and callable(resize_motion):
+                    try:
+                        resize_motion(
+                            cursor_position[0], cursor_position[1]
+                        )
+                    except Exception:
+                        LOGGER.exception("Could not resize widget")
                 continue
             if bubble["dragging"]:
                 bubble["vx"] = 0.0
@@ -5209,9 +8584,10 @@ class BubbleField:
                         - self.monitor_y
                         - bubble["grab_dy"]
                     )
-                    bubble["x"], bubble["y"] = self._clamp(
-                        bubble, float(x), float(y)
-                    )
+                    x, y = self._clamp(bubble, float(x), float(y))
+                    if self._snap_enabled():
+                        x, y = self._snap_point(bubble, x, y)
+                    bubble["x"], bubble["y"] = x, y
                 continue
             if bubble.get("pressed"):
                 bubble["vx"] = 0.0
@@ -5301,7 +8677,9 @@ class BubbleField:
                 if bubble.get("enabled", True)
             ]
             held = any(
-                bubble.get("pressed") or bubble["dragging"]
+                bubble.get("pressed")
+                or bubble["dragging"]
+                or bubble.get("resizing")
                 for bubble in enabled_bubbles
             )
             if not enabled_bubbles:
@@ -5342,6 +8720,8 @@ class BubbleField:
                             for bubble in enabled_bubbles:
                                 bubble["vx"] = 0.0
                                 bubble["vy"] = 0.0
+                            if self._snap_enabled():
+                                self.snap_all()
                             LOGGER.info(
                                 "Bubbles settled on %s", self.monitor_key
                             )
@@ -5359,6 +8739,8 @@ def attach_bubble_drag(card, field, bubble):
 
     def on_press(_widget, event):
         if event.button == 1 and event.type == Gdk.EventType.BUTTON_PRESS:
+            if bubble.get("resizing"):
+                return True
             field.drag_begin(bubble, event.x, event.y)
         return False
 
@@ -5386,6 +8768,8 @@ class WidgetsApp:
         self.theme_mtime = None
         self.colors = {}
         self.currency_range = "1m"
+        self.todos = read_todos()
+        self.todo_refresh_scheduled = False
         self.records = {}
         self.fields = {}
         self.controls = {}
@@ -5528,8 +8912,11 @@ class WidgetsApp:
         disk = DiskCard(self, monitor)
         apps = CustomAppsCard(self, monitor)
         calendar_card = CalendarCard(self, monitor)
+        matrix = MatrixCard(self, monitor)
         battery = BatteryCard(self, monitor)
         youtube = YouTubeCard(self, monitor)
+        todo = TodoCard(self, monitor)
+        clock = ClockCard(self, monitor)
         self.records[key] = {
             "weather": weather,
             "status": status,
@@ -5538,8 +8925,11 @@ class WidgetsApp:
             "disk": disk,
             "apps": apps,
             "calendar": calendar_card,
+            "matrix": matrix,
             "battery": battery,
             "youtube": youtube,
+            "todo": todo,
+            "clock": clock,
         }
         weather.update(self.weather.entries)
         if self.stats is not None:
@@ -5559,8 +8949,11 @@ class WidgetsApp:
             ("disk", disk),
             ("apps", apps),
             ("calendar", calendar_card),
+            ("matrix", matrix),
             ("battery", battery),
             ("youtube", youtube),
+            ("todo", todo),
+            ("clock", clock),
         ):
             bubble = field.add_bubble(card_key, card)
             attach_bubble_drag(card, field, bubble)
@@ -5588,6 +8981,8 @@ class WidgetsApp:
             field.monitor_visible = visible
         previous_any = self.any_desktop_visible
         self.any_desktop_visible = any_visible
+        if not any_visible:
+            self._close_clock_menus()
         if previous_any != any_visible:
             LOGGER.info(
                 "Desktop widgets %s",
@@ -5642,6 +9037,10 @@ class WidgetsApp:
     def _needs_animation(self):
         if not self._any_widget_visible():
             return False
+        for record in self.records.values():
+            card = record.get("matrix")
+            if card is not None and card.should_animate():
+                return True
         return any(
             field.needs_animation() for field in self.fields.values()
         )
@@ -5732,6 +9131,27 @@ class WidgetsApp:
         if self._widget_visible("youtube"):
             self.youtube.refresh()
 
+    def set_matrix_size(self, width, height, persist: bool = True):
+        try:
+            width = int(round(float(width)))
+            height = int(round(float(height)))
+        except (TypeError, ValueError):
+            return
+        width = min(MATRIX_MAX_WIDTH, max(MATRIX_MIN_WIDTH, width))
+        height = min(MATRIX_MAX_HEIGHT, max(MATRIX_MIN_HEIGHT, height))
+        changed = (
+            self.config.get("matrix_width") != width
+            or self.config.get("matrix_height") != height
+        )
+        self.config["matrix_width"] = width
+        self.config["matrix_height"] = height
+        for record in self.records.values():
+            card = record.get("matrix")
+            if card is not None:
+                card.set_size(width, height)
+        if persist and changed:
+            self._schedule_save_config()
+
     def refresh_widget(self, key: str):
         if key == "weather":
             self.weather.request_fetch()
@@ -5763,9 +9183,110 @@ class WidgetsApp:
                 card = record.get("calendar")
                 if card is not None:
                     card.refresh_calendar()
+        elif key == "matrix":
+            for record in self.records.values():
+                card = record.get("matrix")
+                if card is not None:
+                    card.reset_rain()
+        elif key == "todo":
+            self.reload_todos()
         else:
             return
         LOGGER.info("Requested update for %s widget", key)
+
+    def get_todo(self, todo_id):
+        for item in self.todos:
+            if int(item.get("id", 0)) == int(todo_id):
+                return item
+        return None
+
+    def add_todo(self, text):
+        text = str(text or "").strip()
+        if not text:
+            return False
+        next_id = max(
+            (int(item.get("id", 0)) for item in self.todos), default=0
+        ) + 1
+        self.todos.append(
+            {"id": next_id, "text": text[:200], "done": False}
+        )
+        self._todos_changed()
+        return True
+
+    def set_todo_text(self, todo_id, text):
+        item = self.get_todo(todo_id)
+        if item is None:
+            return False
+        text = str(text or "").strip()
+        if not text:
+            return False
+        if item.get("text") == text:
+            return False
+        item["text"] = text[:200]
+        write_todos(self.todos)
+        return True
+
+    def set_todo_done(self, todo_id, done):
+        item = self.get_todo(todo_id)
+        if item is None:
+            return False
+        done = bool(done)
+        if bool(item.get("done", False)) == done:
+            return False
+        item["done"] = done
+        self._todos_changed()
+        return True
+
+    def delete_todo(self, todo_id):
+        original = len(self.todos)
+        self.todos = [
+            item
+            for item in self.todos
+            if int(item.get("id", 0)) != int(todo_id)
+        ]
+        if len(self.todos) == original:
+            return False
+        self._todos_changed()
+        return True
+
+    def _todos_changed(self):
+        write_todos(self.todos)
+        self._schedule_todo_refresh()
+
+    def _schedule_todo_refresh(self):
+        if self.todo_refresh_scheduled:
+            return
+        self.todo_refresh_scheduled = True
+        GLib.idle_add(self._run_todo_refresh)
+
+    def _run_todo_refresh(self):
+        self.todo_refresh_scheduled = False
+        self._refresh_todo_cards()
+        return False
+
+    def _refresh_todo_cards(self):
+        for record in self.records.values():
+            card = record.get("todo")
+            if card is not None:
+                card.render()
+
+    def reload_todos(self):
+        self.todos = read_todos()
+        self._refresh_todo_cards()
+        LOGGER.info("Reloaded to do list")
+
+    def refresh_bubble_geometry(self):
+        for field in self.fields.values():
+            for bubble in field.bubbles:
+                width, height = field._measure(bubble)
+                if width <= 10 or height <= 10:
+                    continue
+                x, y = field._clamp(bubble, bubble["x"], bubble["y"])
+                if x != bubble["x"] or y != bubble["y"]:
+                    bubble["x"] = x
+                    bubble["y"] = y
+                    field._apply(bubble, force=True)
+            field._reset_rest()
 
     def _state_status_text(self):
         states = read_saved_states()
@@ -5800,11 +9321,94 @@ class WidgetsApp:
         settings = {
             "opacity": self.opacity,
             "bubbles_enabled": self._bubbles_enabled(),
+            "snap_enabled": bool(
+                self.config.get("snap_enabled", False)
+            ),
+            "snap_centers": bool(
+                self.config.get("snap_centers", False)
+            ),
+            "snap_grid_size": int(
+                self.config.get("snap_grid_size", SNAP_GRID_DEFAULT)
+            ),
             "widget_visibility": {
                 key: self._widget_visible(key)
                 for key, _label in WIDGET_OPTIONS
             },
+            "matrix_width": int(
+                self.config.get("matrix_width", MATRIX_DEFAULT_WIDTH)
+            ),
+            "matrix_height": int(
+                self.config.get("matrix_height", MATRIX_DEFAULT_HEIGHT)
+            ),
+            "matrix_color": str(
+                self.config.get("matrix_color", "theme")
+            ),
+            "clock_color": str(
+                self.config.get("clock_color", "theme")
+            ),
+            "clock_zone_mode": str(
+                self.config.get("clock_zone_mode", "local")
+            ),
+            "clock_layout": str(
+                self.config.get("clock_layout", "horizontal")
+            ),
+            "clock_numerals": str(
+                self.config.get("clock_numerals", "arabic")
+            ),
+            "clock_show_labels": bool(
+                self.config.get("clock_show_labels", True)
+            ),
+            "clock_show_date": bool(
+                self.config.get("clock_show_date", False)
+            ),
+            "clock_face_fill": bool(
+                self.config.get("clock_face_fill", True)
+            ),
+            "clock_show_ticks": bool(
+                self.config.get("clock_show_ticks", True)
+            ),
+            "clock_show_seconds": bool(
+                self.config.get("clock_show_seconds", True)
+            ),
+            "clock_smooth_seconds": bool(
+                self.config.get("clock_smooth_seconds", True)
+            ),
         }
+        for (
+            key,
+            _label,
+            lower,
+            upper,
+            _step,
+            _digits,
+            _unit,
+        ) in MATRIX_OPTION_DEFS:
+            try:
+                value = float(
+                    self.config.get(key, DEFAULT_CONFIG.get(key, lower))
+                )
+            except (TypeError, ValueError):
+                value = float(DEFAULT_CONFIG.get(key, lower))
+            settings[key] = min(upper, max(lower, value))
+        for (
+            key,
+            _label,
+            lower,
+            upper,
+            _step,
+            _digits,
+            _unit,
+        ) in CLOCK_OPTION_DEFS:
+            try:
+                value = float(
+                    self.config.get(key, DEFAULT_CONFIG.get(key, lower))
+                )
+            except (TypeError, ValueError):
+                value = float(DEFAULT_CONFIG.get(key, lower))
+            value = min(upper, max(lower, value))
+            settings[key] = (
+                int(round(value)) if key == "clock_size" else value
+            )
         for key, _label, lower, upper, _step, _digits in BUBBLE_OPTION_DEFS:
             if key == "opacity":
                 continue
@@ -5815,6 +9419,64 @@ class WidgetsApp:
             except (TypeError, ValueError):
                 value = float(DEFAULT_CONFIG.get(key, lower))
             settings[key] = min(upper, max(lower, value))
+        for option_key, *_definition in WIDGET_CUSTOM_NUMERIC_OPTIONS:
+            settings[option_key] = {
+                widget_key: self._widget_custom_numeric(
+                    option_key, widget_key
+                )
+                for widget_key, _label in WIDGET_OPTIONS
+            }
+        for option_key in WIDGET_CUSTOM_BOOL_OPTIONS:
+            settings[option_key] = {
+                widget_key: bool(
+                    self.config.get(option_key, {}).get(
+                        widget_key,
+                        WIDGET_CUSTOM_BOOL_DEFAULTS[option_key][
+                            widget_key
+                        ],
+                    )
+                )
+                for widget_key, _label in WIDGET_OPTIONS
+            }
+        settings["widget_accent"] = {
+            widget_key: resolve_widget_accent(
+                self.colors, self.config, widget_key
+            )
+            if self.config.get("widget_accent", {}).get(widget_key)
+            not in (None, "theme")
+            else "theme"
+            for widget_key, _label in WIDGET_OPTIONS
+        }
+        for option_key in WIDGET_SPECIFIC_BOOL_OPTIONS:
+            settings[option_key] = bool(
+                self.config.get(option_key, True)
+            )
+        for option_key, default in WIDGET_SPECIFIC_CHOICE_OPTIONS:
+            value = self.config.get(option_key, default)
+            if option_key == "battery_history_interval":
+                if value not in BATTERY_HISTORY_VALUES:
+                    value = default
+            settings[option_key] = value
+        for (
+            option_key,
+            _label,
+            lower,
+            upper,
+            _step,
+            digits,
+            default,
+            _unit,
+        ) in WIDGET_SPECIFIC_NUMERIC_OPTIONS:
+            try:
+                value = float(self.config.get(option_key, default))
+            except (TypeError, ValueError):
+                value = float(default)
+            value = min(float(upper), max(float(lower), value))
+            settings[option_key] = (
+                int(round(value))
+                if int(digits) == 0
+                else round(value, int(digits))
+            )
         return {
             "version": 1,
             "saved_at": time.time(),
@@ -6013,6 +9675,26 @@ class WidgetsApp:
             self.config["bubbles_enabled"] = bool(
                 settings["bubbles_enabled"]
             )
+        if "snap_enabled" in settings:
+            self.config["snap_enabled"] = bool(
+                settings["snap_enabled"]
+            )
+        if "snap_centers" in settings:
+            self.config["snap_centers"] = bool(
+                settings["snap_centers"]
+            )
+        if "snap_grid_size" in settings:
+            try:
+                snap_grid_size = int(
+                    round(float(settings["snap_grid_size"]))
+                )
+            except (TypeError, ValueError):
+                snap_grid_size = None
+            if snap_grid_size is not None:
+                self.config["snap_grid_size"] = min(
+                    SNAP_GRID_MAX,
+                    max(SNAP_GRID_MIN, snap_grid_size),
+                )
         saved_visibility = settings.get("widget_visibility")
         if isinstance(saved_visibility, dict):
             self.config["widget_visibility"] = {
@@ -6027,10 +9709,181 @@ class WidgetsApp:
             except (TypeError, ValueError):
                 continue
             self.config[key] = min(upper, max(lower, value))
+        for (
+            key,
+            _label,
+            lower,
+            upper,
+            _step,
+            _digits,
+            _unit,
+        ) in MATRIX_OPTION_DEFS:
+            if key not in settings:
+                continue
+            try:
+                value = float(settings[key])
+            except (TypeError, ValueError):
+                continue
+            self.config[key] = min(upper, max(lower, value))
+        saved_color = settings.get("matrix_color")
+        if saved_color in MATRIX_COLOR_VALUES:
+            self.config["matrix_color"] = saved_color
+        for (
+            key,
+            _label,
+            lower,
+            upper,
+            _step,
+            _digits,
+            _unit,
+        ) in CLOCK_OPTION_DEFS:
+            if key not in settings:
+                continue
+            try:
+                value = float(settings[key])
+            except (TypeError, ValueError):
+                continue
+            value = min(upper, max(lower, value))
+            self.config[key] = (
+                int(round(value)) if key == "clock_size" else value
+            )
+        saved_clock_color = settings.get("clock_color")
+        if saved_clock_color in CLOCK_COLOR_VALUES:
+            self.config["clock_color"] = saved_clock_color
+        saved_clock_zone = settings.get("clock_zone_mode")
+        if saved_clock_zone in CLOCK_ZONE_VALUES:
+            self.config["clock_zone_mode"] = saved_clock_zone
+        saved_clock_layout = settings.get("clock_layout")
+        if saved_clock_layout in CLOCK_LAYOUT_VALUES:
+            self.config["clock_layout"] = saved_clock_layout
+        saved_clock_numerals = settings.get("clock_numerals")
+        if saved_clock_numerals in CLOCK_NUMERAL_VALUES:
+            self.config["clock_numerals"] = saved_clock_numerals
+        for key in CLOCK_BOOL_OPTIONS:
+            if key in settings:
+                self.config[key] = bool(settings[key])
+        for (
+            option_key,
+            _label,
+            lower,
+            upper,
+            _step,
+            digits,
+            _unit,
+        ) in WIDGET_CUSTOM_NUMERIC_OPTIONS:
+            saved_map = settings.get(option_key)
+            if not isinstance(saved_map, dict):
+                continue
+            target = self.config.setdefault(option_key, {})
+            for widget_key, _widget_label in WIDGET_OPTIONS:
+                default = WIDGET_CUSTOM_MAP_DEFAULTS[option_key][
+                    widget_key
+                ]
+                raw = saved_map.get(
+                    widget_key, target.get(widget_key, default)
+                )
+                try:
+                    numeric = float(raw)
+                except (TypeError, ValueError):
+                    numeric = float(default)
+                numeric = min(float(upper), max(float(lower), numeric))
+                target[widget_key] = round(numeric, int(digits))
+        for option_key in WIDGET_CUSTOM_BOOL_OPTIONS:
+            saved_map = settings.get(option_key)
+            if not isinstance(saved_map, dict):
+                continue
+            target = self.config.setdefault(option_key, {})
+            for widget_key, _widget_label in WIDGET_OPTIONS:
+                if widget_key in saved_map:
+                    target[widget_key] = bool(saved_map[widget_key])
+        saved_accents = settings.get("widget_accent")
+        if isinstance(saved_accents, dict):
+            target = self.config.setdefault("widget_accent", {})
+            for widget_key, _widget_label in WIDGET_OPTIONS:
+                if widget_key not in saved_accents:
+                    continue
+                value = saved_accents[widget_key]
+                if value in WIDGET_ACCENT_VALUES:
+                    target[widget_key] = value
+        for option_key in WIDGET_SPECIFIC_BOOL_OPTIONS:
+            if option_key in settings:
+                self.config[option_key] = bool(settings[option_key])
+        for option_key, default in WIDGET_SPECIFIC_CHOICE_OPTIONS:
+            if option_key not in settings:
+                continue
+            value = settings[option_key]
+            if option_key == "battery_history_interval":
+                if value not in BATTERY_HISTORY_VALUES:
+                    value = default
+            self.config[option_key] = value
+        for (
+            option_key,
+            _label,
+            lower,
+            upper,
+            _step,
+            digits,
+            default,
+            _unit,
+        ) in WIDGET_SPECIFIC_NUMERIC_OPTIONS:
+            if option_key not in settings:
+                continue
+            try:
+                numeric = float(settings[option_key])
+            except (TypeError, ValueError):
+                numeric = float(default)
+            numeric = min(float(upper), max(float(lower), numeric))
+            self.config[option_key] = (
+                int(round(numeric))
+                if int(digits) == 0
+                else round(numeric, int(digits))
+            )
+        if "top_process_count" in settings:
+            self.system.top_n = int(self.config["top_process_count"])
+            self.stats = self.system.sample()
+            for record in self.records.values():
+                record["status"].update(self.stats)
+        if "deepseek_window_hours" in settings:
+            self.deepseek.window_seconds = (
+                int(self.config["deepseek_window_hours"]) * 3600
+            )
+            self.deepseek.request_fetch()
+        if "disk_top_files" in settings:
+            self.disk.top_n = int(self.config["disk_top_files"])
+            self.disk.request_scan()
         for field in self.fields.values():
             field.apply_settings()
         self._apply_widget_visibility()
         self._apply_style(force=True)
+        if "matrix_width" in settings and "matrix_height" in settings:
+            self.set_matrix_size(
+                settings["matrix_width"],
+                settings["matrix_height"],
+                persist=False,
+            )
+        if any(key in settings for key in MATRIX_OPTION_MAP) or (
+            "matrix_color" in settings
+        ):
+            for record in self.records.values():
+                card = record.get("matrix")
+                if card is not None:
+                    card.apply_config()
+        clock_keys = set(CLOCK_OPTION_MAP) | set(CLOCK_BOOL_OPTIONS) | {
+            "clock_color",
+            "clock_zone_mode",
+            "clock_layout",
+            "clock_numerals",
+        }
+        if any(key in settings for key in clock_keys):
+            for record in self.records.values():
+                card = record.get("clock")
+                if card is not None:
+                    card.apply_config()
+        for record in self.records.values():
+            for card in record.values():
+                apply = getattr(card, "apply_card_customization", None)
+                if callable(apply):
+                    apply()
         positions = state.get("positions")
         if not isinstance(positions, dict):
             positions = {}
@@ -6146,11 +9999,24 @@ class WidgetsApp:
             "option_scales": {},
             "option_values": {},
             "widget_switches": {},
+            "snap_switch": None,
+            "snap_center_switch": None,
+            "snap_scale": None,
+            "snap_value": None,
+            "snap_now_button": None,
             "state_name_entry": None,
             "state_label": None,
             "tab_stack": None,
             "tab_buttons": {},
             "active_tab": "widgets",
+            "custom_stack": None,
+            "custom_picker_buttons": {},
+            "custom_scales": {},
+            "custom_values": {},
+            "custom_switches": {},
+            "custom_choice_buttons": {},
+            "custom_color_buttons": {},
+            "custom_widget": WIDGET_OPTIONS[0][0],
             "preset_rows": None,
             "preset_scroll": None,
             "pending_delete": None,
@@ -6180,6 +10046,15 @@ class WidgetsApp:
 
     def _on_bubble_toggle(self, _button):
         self.set_bubbles_enabled(not self._bubbles_enabled())
+
+    def snap_all_widgets(self):
+        if not self.config.get("snap_enabled", False):
+            return
+        for field in self.fields.values():
+            if field.effect_enabled and not field.static:
+                continue
+            field.snap_all()
+        self.sync_animation_timer()
 
     def set_bubbles_enabled(self, enabled: bool):
         enabled = bool(enabled)
@@ -6214,8 +10089,19 @@ class WidgetsApp:
                     if visible:
                         if not window.get_visible():
                             window.show_all()
+                            apply = getattr(
+                                card,
+                                "apply_card_customization",
+                                None,
+                            )
+                            if callable(apply):
+                                apply()
                     elif window.get_visible():
                         window.hide()
+                    if not visible:
+                        close_menu = getattr(card, "close_menu", None)
+                        if callable(close_menu):
+                            close_menu()
                 except Exception:
                     LOGGER.exception("Could not update widget visibility")
 
@@ -6242,6 +10128,52 @@ class WidgetsApp:
         if self._syncing_options:
             return
         self.set_widget_visible(key, bool(switch.get_active()))
+
+    def _on_snap_switch_changed(self, switch, _pspec):
+        if self._syncing_options:
+            return
+        enabled = bool(switch.get_active())
+        if enabled == bool(self.config.get("snap_enabled", False)):
+            return
+        self.config["snap_enabled"] = enabled
+        self._sync_option_widgets()
+        self._save_config_now()
+        LOGGER.info(
+            "Snap grid %s", "enabled" if enabled else "disabled"
+        )
+
+    def _on_snap_center_switch_changed(self, switch, _pspec):
+        if self._syncing_options:
+            return
+        centers = bool(switch.get_active())
+        if centers == bool(self.config.get("snap_centers", False)):
+            return
+        self.config["snap_centers"] = centers
+        self._sync_option_widgets()
+        self._save_config_now()
+
+    def _on_snap_size_changed(self, scale):
+        if self._syncing_options:
+            return
+        try:
+            size = int(round(float(scale.get_value())))
+        except (TypeError, ValueError):
+            return
+        size = min(SNAP_GRID_MAX, max(SNAP_GRID_MIN, size))
+        try:
+            previous = int(
+                self.config.get("snap_grid_size", SNAP_GRID_DEFAULT)
+            )
+        except (TypeError, ValueError):
+            previous = SNAP_GRID_DEFAULT
+        if size != previous:
+            self.config["snap_grid_size"] = size
+            self._schedule_save_config()
+        self._sync_option_widgets()
+
+    def _on_snap_now_clicked(self, _button):
+        if self.config.get("snap_enabled", False):
+            self.snap_all_widgets()
 
     def _create_options_window(self, control):
         window = create_top_center_window(
@@ -6274,7 +10206,9 @@ class WidgetsApp:
         stack.set_vhomogeneous(False)
         for tab_key, tab_label in (
             ("widgets", "WIDGETS"),
+            ("customize", "CUSTOMIZE"),
             ("bubbles", "BUBBLES"),
+            ("snap", "SNAP"),
             ("presets", "PRESETS"),
         ):
             tab = Gtk.Button(label=tab_label)
@@ -6319,6 +10253,71 @@ class WidgetsApp:
             widgets_page.pack_start(switch_row, False, False, 0)
             control["widget_switches"][widget_key] = switch
         stack.add_named(widgets_page, "widgets")
+
+        customize_page = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, spacing=5
+        )
+        customize_page.pack_start(
+            make_label("CUSTOMIZE WIDGET", "options-section"),
+            False,
+            False,
+            0,
+        )
+        picker_box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, spacing=3
+        )
+        for row_start in (0, 6):
+            picker_row = Gtk.Box(
+                orientation=Gtk.Orientation.HORIZONTAL,
+                spacing=4,
+                homogeneous=True,
+            )
+            for widget_key, widget_label in WIDGET_OPTIONS[
+                row_start : row_start + 6
+            ]:
+                button = Gtk.Button(
+                    label=WIDGET_PICKER_LABELS.get(
+                        widget_key, widget_label
+                    )
+                )
+                button.set_relief(Gtk.ReliefStyle.NONE)
+                button.set_can_focus(False)
+                button.set_focus_on_click(False)
+                button.get_style_context().add_class("tab-btn")
+                button.connect(
+                    "clicked",
+                    self._on_custom_picker_clicked,
+                    control,
+                    widget_key,
+                )
+                picker_row.pack_start(button, True, True, 0)
+                control["custom_picker_buttons"][widget_key] = button
+            picker_box.pack_start(picker_row, False, False, 0)
+        customize_page.pack_start(picker_box, False, False, 0)
+        resize_note = make_label(
+            "Drag a widget's bottom-right corner to resize it.",
+            "footer",
+        )
+        resize_note.set_line_wrap(True)
+        resize_note.set_max_width_chars(52)
+        customize_page.pack_start(resize_note, False, False, 0)
+        custom_stack = Gtk.Stack()
+        custom_stack.set_transition_type(
+            Gtk.StackTransitionType.NONE
+        )
+        custom_stack.set_hhomogeneous(False)
+        custom_stack.set_vhomogeneous(False)
+        for widget_key, widget_label in WIDGET_OPTIONS:
+            page = self._build_widget_custom_page(
+                control, widget_key, widget_label
+            )
+            custom_stack.add_named(page, widget_key)
+        control["custom_stack"] = custom_stack
+        control["custom_widget"] = WIDGET_OPTIONS[0][0]
+        customize_page.pack_start(
+            custom_stack, False, False, 0
+        )
+        stack.add_named(customize_page, "customize")
 
         bubbles_page = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL, spacing=5
@@ -6371,6 +10370,135 @@ class WidgetsApp:
             control["option_scales"][option_key] = scale
             control["option_values"][option_key] = value_label
         stack.add_named(bubbles_page, "bubbles")
+
+        snap_page = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, spacing=5
+        )
+        snap_page.pack_start(
+            make_label("SNAP GRID", "options-section"),
+            False,
+            False,
+            0,
+        )
+        snap_row = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL, spacing=8
+        )
+        snap_label = make_label("Snap to grid", "option-label")
+        snap_label.set_hexpand(True)
+        snap_switch = Gtk.Switch()
+        snap_switch.set_active(
+            bool(self.config.get("snap_enabled", False))
+        )
+        snap_switch.set_can_focus(False)
+        snap_switch.set_tooltip_text(
+            "Snap widgets to the grid while dragging and when bubbles settle"
+        )
+        snap_switch.get_style_context().add_class("option-switch")
+        snap_switch.connect(
+            "notify::active", self._on_snap_switch_changed
+        )
+        snap_row.pack_start(snap_label, True, True, 0)
+        snap_row.pack_end(snap_switch, False, False, 0)
+        snap_page.pack_start(snap_row, False, False, 0)
+        control["snap_switch"] = snap_switch
+
+        snap_size_row = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, spacing=1
+        )
+        snap_size_heading = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL, spacing=8
+        )
+        snap_size_label = make_label("Grid size", "option-label")
+        snap_size_label.set_hexpand(True)
+        snap_size_value = make_label("", "option-value", xalign=1.0)
+        snap_size_heading.pack_start(snap_size_label, True, True, 0)
+        snap_size_heading.pack_end(snap_size_value, False, False, 0)
+        snap_size = int(
+            self.config.get("snap_grid_size", SNAP_GRID_DEFAULT)
+        )
+        snap_adjustment = Gtk.Adjustment(
+            value=snap_size,
+            lower=SNAP_GRID_MIN,
+            upper=SNAP_GRID_MAX,
+            step_increment=1,
+            page_increment=10,
+            page_size=0,
+        )
+        snap_scale = Gtk.Scale(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            adjustment=snap_adjustment,
+        )
+        snap_scale.set_draw_value(False)
+        snap_scale.set_digits(0)
+        snap_scale.set_hexpand(True)
+        snap_scale.set_can_focus(False)
+        snap_scale.get_style_context().add_class("option-scale")
+        snap_scale.connect(
+            "value-changed", self._on_snap_size_changed
+        )
+        snap_size_value.set_text(f"{snap_size} px")
+        snap_size_row.pack_start(snap_size_heading, False, False, 0)
+        snap_size_row.pack_start(snap_scale, False, False, 0)
+        snap_page.pack_start(snap_size_row, False, False, 0)
+        control["snap_scale"] = snap_scale
+        control["snap_value"] = snap_size_value
+
+        snap_center_row = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL, spacing=8
+        )
+        snap_center_label = make_label(
+            "Snap widget centers", "option-label"
+        )
+        snap_center_label.set_hexpand(True)
+        snap_center_switch = Gtk.Switch()
+        snap_center_switch.set_active(
+            bool(self.config.get("snap_centers", False))
+        )
+        snap_center_switch.set_can_focus(False)
+        snap_center_switch.set_tooltip_text(
+            "Align widget centers instead of top-left corners"
+        )
+        snap_center_switch.get_style_context().add_class(
+            "option-switch"
+        )
+        snap_center_switch.connect(
+            "notify::active", self._on_snap_center_switch_changed
+        )
+        snap_center_row.pack_start(
+            snap_center_label, True, True, 0
+        )
+        snap_center_row.pack_end(
+            snap_center_switch, False, False, 0
+        )
+        snap_page.pack_start(snap_center_row, False, False, 0)
+        control["snap_center_switch"] = snap_center_switch
+
+        snap_now_button = Gtk.Button(label="Snap all widgets now")
+        snap_now_button.set_relief(Gtk.ReliefStyle.NONE)
+        snap_now_button.set_can_focus(False)
+        snap_now_button.set_focus_on_click(False)
+        snap_now_button.set_tooltip_text(
+            "Align all visible widgets to the grid immediately"
+        )
+        snap_now_button.set_sensitive(
+            bool(self.config.get("snap_enabled", False))
+        )
+        snap_now_button.get_style_context().add_class("state-btn")
+        snap_now_button.connect(
+            "clicked", self._on_snap_now_clicked
+        )
+        snap_page.pack_start(snap_now_button, False, False, 0)
+        control["snap_now_button"] = snap_now_button
+        snap_page.pack_start(
+            make_label(
+                "Top-left corners align unless centers are enabled.",
+                "footer",
+            ),
+            False,
+            False,
+            0,
+        )
+        stack.add_named(snap_page, "snap")
 
         presets_page = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL, spacing=6
@@ -6437,9 +10565,391 @@ class WidgetsApp:
         self._refresh_presets_list(control)
         return window
 
+    def _widget_custom_bool_value(self, widget_key, setting):
+        if setting in WIDGET_CUSTOM_BOOL_OPTIONS:
+            mapping = self.config.get(setting)
+            if isinstance(mapping, dict):
+                return bool(
+                    mapping.get(
+                        widget_key,
+                        WIDGET_CUSTOM_BOOL_DEFAULTS[setting][
+                            widget_key
+                        ],
+                    )
+                )
+            return bool(
+                WIDGET_CUSTOM_BOOL_DEFAULTS[setting][widget_key]
+            )
+        return bool(
+            self.config.get(
+                setting,
+                WIDGET_SPECIFIC_BOOL_DEFAULTS.get(setting, True),
+            )
+        )
+
+    def _format_custom_value(self, setting, value) -> str:
+        if setting in WIDGET_CUSTOM_NUMERIC_MAP:
+            definition = WIDGET_CUSTOM_NUMERIC_MAP[setting]
+            digits = int(definition[5])
+            unit = definition[6]
+        else:
+            definition = WIDGET_SPECIFIC_NUMERIC_MAP[setting]
+            digits = int(definition[5])
+            unit = definition[7]
+        value = float(value)
+        if unit == "%":
+            return f"{value * 100.0:.1f}%"
+        if unit == "px":
+            return f"{value:.0f} px"
+        if unit:
+            return f"{value:.{digits}f}{unit}"
+        return f"{value:.{digits}f}"
+
+    def _build_widget_custom_page(self, control, widget_key, widget_label):
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        page.pack_start(
+            make_label(widget_label.upper(), "options-section"),
+            False,
+            False,
+            0,
+        )
+        if widget_key in ("matrix", "clock"):
+            note = make_label(
+                "Use the widget gear for the dedicated Matrix or Clock "
+                "controls. Drag the bottom-right corner to resize it.",
+                "footer",
+            )
+            note.set_line_wrap(True)
+            note.set_max_width_chars(52)
+            page.pack_start(note, False, False, 0)
+
+        def add_slider(setting, label_text):
+            if setting in WIDGET_CUSTOM_NUMERIC_MAP:
+                definition = WIDGET_CUSTOM_NUMERIC_MAP[setting]
+                lower, upper = float(definition[2]), float(definition[3])
+                step = float(definition[4])
+                digits = int(definition[5])
+                value = self._widget_custom_numeric(setting, widget_key)
+            else:
+                definition = WIDGET_SPECIFIC_NUMERIC_MAP[setting]
+                lower, upper = float(definition[2]), float(definition[3])
+                step = float(definition[4])
+                digits = int(definition[5])
+                default = float(definition[6])
+                try:
+                    value = float(
+                        self.config.get(setting, default)
+                    )
+                except (TypeError, ValueError):
+                    value = default
+                value = min(upper, max(lower, value))
+            row = Gtk.Box(
+                orientation=Gtk.Orientation.VERTICAL, spacing=1
+            )
+            heading = Gtk.Box(
+                orientation=Gtk.Orientation.HORIZONTAL, spacing=8
+            )
+            name_label = make_label(label_text, "option-label")
+            name_label.set_hexpand(True)
+            value_label = make_label("", "option-value", xalign=1.0)
+            heading.pack_start(name_label, True, True, 0)
+            heading.pack_end(value_label, False, False, 0)
+            adjustment = Gtk.Adjustment(
+                value=value,
+                lower=lower,
+                upper=upper,
+                step_increment=step,
+                page_increment=max(
+                    step, (upper - lower) / 10.0
+                ),
+                page_size=0,
+            )
+            scale = Gtk.Scale(
+                orientation=Gtk.Orientation.HORIZONTAL,
+                adjustment=adjustment,
+            )
+            scale.set_draw_value(False)
+            scale.set_digits(digits)
+            scale.set_hexpand(True)
+            scale.set_can_focus(False)
+            scale.get_style_context().add_class("option-scale")
+            scale.connect(
+                "value-changed",
+                self._on_custom_scale_changed,
+                widget_key,
+                setting,
+            )
+            value_label.set_text(
+                self._format_custom_value(setting, value)
+            )
+            row.pack_start(heading, False, False, 0)
+            row.pack_start(scale, False, False, 0)
+            page.pack_start(row, False, False, 0)
+            control["custom_scales"][
+                (widget_key, setting)
+            ] = scale
+            control["custom_values"][
+                (widget_key, setting)
+            ] = value_label
+
+        def add_switch(setting, label_text):
+            row = Gtk.Box(
+                orientation=Gtk.Orientation.HORIZONTAL, spacing=8
+            )
+            name_label = make_label(label_text, "option-label")
+            name_label.set_hexpand(True)
+            switch = Gtk.Switch()
+            switch.set_active(
+                self._widget_custom_bool_value(widget_key, setting)
+            )
+            switch.set_can_focus(False)
+            switch.get_style_context().add_class("option-switch")
+            switch.connect(
+                "notify::active",
+                self._on_custom_switch_changed,
+                widget_key,
+                setting,
+            )
+            row.pack_start(name_label, True, True, 0)
+            row.pack_end(switch, False, False, 0)
+            page.pack_start(row, False, False, 0)
+            control["custom_switches"][
+                (widget_key, setting)
+            ] = switch
+
+        page.pack_start(
+            make_label("SIZE & APPEARANCE", "options-section"),
+            False,
+            False,
+            0,
+        )
+        if widget_key not in ("matrix", "clock"):
+            add_slider("widget_scale", "Scale")
+            add_slider("widget_width_scale", "Width")
+            add_slider("widget_opacity", "Opacity")
+        add_slider("widget_bg_opacity", "Card background")
+        add_slider("widget_radius", "Corner radius")
+
+        if widget_key not in ("matrix", "clock"):
+            color_row = Gtk.Box(
+                orientation=Gtk.Orientation.HORIZONTAL, spacing=6
+            )
+            color_label = make_label("Accent color", "option-label")
+            color_label.set_hexpand(True)
+            color_row.pack_start(color_label, True, True, 0)
+            for (
+                color_value,
+                color_name,
+                color_class,
+            ) in WIDGET_ACCENT_OPTIONS:
+                swatch = Gtk.Button()
+                swatch.set_relief(Gtk.ReliefStyle.NONE)
+                swatch.set_can_focus(False)
+                swatch.set_focus_on_click(False)
+                swatch.set_size_request(18, 18)
+                swatch.set_tooltip_text(color_name)
+                swatch.get_style_context().add_class("clock-swatch")
+                swatch.get_style_context().add_class(color_class)
+                swatch.connect(
+                    "clicked",
+                    self._on_custom_color_clicked,
+                    widget_key,
+                    color_value,
+                )
+                color_row.pack_start(swatch, False, False, 0)
+                control["custom_color_buttons"][
+                    (widget_key, color_value)
+                ] = swatch
+            page.pack_start(color_row, False, False, 0)
+
+        page.pack_start(
+            make_label("VISIBILITY", "options-section"),
+            False,
+            False,
+            0,
+        )
+        add_switch("widget_show_header", "Show header")
+        if widget_key in WIDGET_HAS_FOOTER:
+            add_switch("widget_show_footer", "Show footer")
+
+        specific = WIDGET_SPECIFIC_BY_WIDGET.get(widget_key, ())
+        if specific:
+            page.pack_start(
+                make_label("CONTENT", "options-section"),
+                False,
+                False,
+                0,
+            )
+            for setting in specific:
+                if setting in WIDGET_SPECIFIC_BOOL_OPTIONS:
+                    add_switch(
+                        setting,
+                        WIDGET_SPECIFIC_BOOL_LABELS.get(
+                            setting, setting
+                        ),
+                    )
+                elif setting in WIDGET_SPECIFIC_NUMERIC_MAP:
+                    add_slider(
+                        setting,
+                        WIDGET_SPECIFIC_NUMERIC_MAP[setting][1],
+                    )
+                elif setting in WIDGET_SPECIFIC_CHOICE_LABELS:
+                    choice_row = Gtk.Box(
+                        orientation=Gtk.Orientation.VERTICAL,
+                        spacing=2,
+                    )
+                    choice_row.pack_start(
+                        make_label(
+                            WIDGET_SPECIFIC_CHOICE_LABELS[setting],
+                            "option-label",
+                        ),
+                        False,
+                        False,
+                        0,
+                    )
+                    button_row = Gtk.Box(
+                        orientation=Gtk.Orientation.HORIZONTAL,
+                        spacing=4,
+                    )
+                    current = self.config.get(
+                        setting, BATTERY_HISTORY_DEFAULT
+                    )
+                    for (
+                        value,
+                        button_label,
+                        _title,
+                        _seconds,
+                    ) in BATTERY_HISTORY_OPTIONS:
+                        button = Gtk.Button(label=button_label)
+                        button.set_relief(Gtk.ReliefStyle.NONE)
+                        button.set_can_focus(False)
+                        button.set_focus_on_click(False)
+                        button.get_style_context().add_class(
+                            "range-btn"
+                        )
+                        if value == current:
+                            button.get_style_context().add_class(
+                                "active"
+                            )
+                        button.connect(
+                            "clicked",
+                            self._on_custom_choice_clicked,
+                            widget_key,
+                            setting,
+                            value,
+                        )
+                        button_row.pack_start(
+                            button, False, False, 0
+                        )
+                        control["custom_choice_buttons"][
+                            (widget_key, setting, value)
+                        ] = button
+                    choice_row.pack_start(
+                        button_row, False, False, 0
+                    )
+                    page.pack_start(choice_row, False, False, 0)
+
+        reset_button = Gtk.Button(label="Reset widget")
+        reset_button.set_relief(Gtk.ReliefStyle.NONE)
+        reset_button.set_can_focus(False)
+        reset_button.set_focus_on_click(False)
+        reset_button.get_style_context().add_class("state-btn")
+        reset_button.connect(
+            "clicked",
+            self._on_custom_reset_clicked,
+            widget_key,
+        )
+        reset_button.set_margin_top(4)
+        page.pack_start(reset_button, False, False, 0)
+        return page
+
+    def _update_custom_picker(self, control):
+        active = control.get("custom_widget", WIDGET_OPTIONS[0][0])
+        for widget_key, button in control.get(
+            "custom_picker_buttons", {}
+        ).items():
+            context = button.get_style_context()
+            if widget_key == active:
+                context.add_class("active")
+            else:
+                context.remove_class("active")
+        stack = control.get("custom_stack")
+        if stack is not None:
+            stack.set_visible_child_name(active)
+
+    def _on_custom_picker_clicked(self, _button, control, widget_key):
+        control["custom_widget"] = widget_key
+        self._update_custom_picker(control)
+
+    def _on_custom_scale_changed(
+        self, scale, widget_key, setting
+    ):
+        if self._syncing_options:
+            return
+        try:
+            value = float(scale.get_value())
+        except (TypeError, ValueError):
+            return
+        self.apply_widget_custom_setting(
+            widget_key, setting, value
+        )
+
+    def _on_custom_switch_changed(
+        self, switch, _pspec, widget_key, setting
+    ):
+        if self._syncing_options:
+            return
+        self.apply_widget_custom_setting(
+            widget_key, setting, bool(switch.get_active())
+        )
+
+    def _on_custom_choice_clicked(
+        self, _button, widget_key, setting, value
+    ):
+        if self._syncing_options:
+            return
+        self.apply_widget_custom_setting(
+            widget_key, setting, value
+        )
+
+    def _on_custom_color_clicked(
+        self, _button, widget_key, color_value
+    ):
+        if self._syncing_options:
+            return
+        self.apply_widget_custom_setting(
+            widget_key, "widget_accent", color_value
+        )
+
+    def _on_custom_reset_clicked(self, _button, widget_key):
+        self._reset_widget_customization(widget_key)
+        self._sync_option_widgets()
+
     def _format_option_value(self, key: str, value: float) -> str:
         definition = BUBBLE_OPTION_MAP.get(key)
         digits = definition[5] if definition is not None else 2
+        return f"{value:.{digits}f}"
+
+    def _format_matrix_option_value(self, key: str, value: float) -> str:
+        definition = MATRIX_OPTION_MAP.get(key)
+        digits = definition[5] if definition is not None else 2
+        unit = definition[6] if definition is not None else ""
+        if unit == "%":
+            return f"{value * 100.0:.1f}%"
+        if unit == "x":
+            return f"{value:.{digits}f}x"
+        if unit == "px":
+            return f"{value:.{digits}f} px"
+        return f"{value:.{digits}f}"
+
+    def _format_clock_option_value(self, key: str, value: float) -> str:
+        definition = CLOCK_OPTION_MAP.get(key)
+        digits = definition[5] if definition is not None else 2
+        unit = definition[6] if definition is not None else ""
+        if unit == "%":
+            return f"{value * 100.0:.1f}%"
+        if unit == "px":
+            return f"{value:.{digits}f} px"
         return f"{value:.{digits}f}"
 
     def _sync_option_widgets(self):
@@ -6450,6 +10960,37 @@ class WidgetsApp:
                     "widget_switches", {}
                 ).items():
                     switch.set_active(self._widget_visible(widget_key))
+                snap_switch = control.get("snap_switch")
+                if snap_switch is not None:
+                    snap_switch.set_active(
+                        bool(self.config.get("snap_enabled", False))
+                    )
+                snap_center_switch = control.get(
+                    "snap_center_switch"
+                )
+                if snap_center_switch is not None:
+                    snap_center_switch.set_active(
+                        bool(self.config.get("snap_centers", False))
+                    )
+                snap_scale = control.get("snap_scale")
+                if snap_scale is not None:
+                    try:
+                        snap_size = int(
+                            self.config.get(
+                                "snap_grid_size", SNAP_GRID_DEFAULT
+                            )
+                        )
+                    except (TypeError, ValueError):
+                        snap_size = SNAP_GRID_DEFAULT
+                    snap_scale.set_value(snap_size)
+                    snap_value = control.get("snap_value")
+                    if snap_value is not None:
+                        snap_value.set_text(f"{snap_size} px")
+                snap_now_button = control.get("snap_now_button")
+                if snap_now_button is not None:
+                    snap_now_button.set_sensitive(
+                        bool(self.config.get("snap_enabled", False))
+                    )
                 for key, scale in control.get("option_scales", {}).items():
                     try:
                         value = float(
@@ -6465,8 +11006,113 @@ class WidgetsApp:
                         label.set_text(
                             self._format_option_value(key, value)
                         )
+                for (
+                    widget_key,
+                    setting,
+                ), scale in control.get("custom_scales", {}).items():
+                    if setting in WIDGET_CUSTOM_NUMERIC_MAP:
+                        value = self._widget_custom_numeric(
+                            setting, widget_key
+                        )
+                    else:
+                        definition = WIDGET_SPECIFIC_NUMERIC_MAP[
+                            setting
+                        ]
+                        default = float(definition[6])
+                        try:
+                            value = float(
+                                self.config.get(setting, default)
+                            )
+                        except (TypeError, ValueError):
+                            value = default
+                        value = min(
+                            float(definition[3]),
+                            max(float(definition[2]), value),
+                        )
+                    scale.set_value(value)
+                    label = control.get("custom_values", {}).get(
+                        (widget_key, setting)
+                    )
+                    if label is not None:
+                        label.set_text(
+                            self._format_custom_value(
+                                setting, value
+                            )
+                        )
+                for (
+                    widget_key,
+                    setting,
+                ), switch in control.get("custom_switches", {}).items():
+                    switch.set_active(
+                        self._widget_custom_bool_value(
+                            widget_key, setting
+                        )
+                    )
+                for (
+                    widget_key,
+                    setting,
+                    value,
+                ), button in control.get(
+                    "custom_choice_buttons", {}
+                ).items():
+                    current = self.config.get(
+                        setting, BATTERY_HISTORY_DEFAULT
+                    )
+                    context = button.get_style_context()
+                    if value == current:
+                        context.add_class("active")
+                    else:
+                        context.remove_class("active")
+                accents = self.config.get("widget_accent", {})
+                for (
+                    widget_key,
+                    color_value,
+                ), button in control.get(
+                    "custom_color_buttons", {}
+                ).items():
+                    current = (
+                        accents.get(widget_key, "theme")
+                        if isinstance(accents, dict)
+                        else "theme"
+                    )
+                    context = button.get_style_context()
+                    if color_value == current:
+                        context.add_class("active")
+                    else:
+                        context.remove_class("active")
+                self._update_custom_picker(control)
+            self._sync_matrix_menus()
+            self._sync_clock_menus()
         finally:
             self._syncing_options = False
+
+    def _sync_matrix_menus(self):
+        for record in self.records.values():
+            card = record.get("matrix")
+            if card is not None and card.menu_popover is not None:
+                card.sync_menu_controls()
+
+    def _sync_clock_menus(self):
+        for record in self.records.values():
+            card = record.get("clock")
+            if card is not None and card.menu_window is not None:
+                card.sync_menu_controls()
+
+    def _close_matrix_menus(self):
+        for record in self.records.values():
+            card = record.get("matrix")
+            if card is None:
+                continue
+            popover = card.menu_popover
+            if popover is not None and popover.get_visible():
+                popover.popdown()
+
+    def _close_clock_menus(self):
+        for record in self.records.values():
+            card = record.get("clock")
+            if card is None:
+                continue
+            card.close_menu()
 
     def _on_option_changed(self, scale, key: str):
         if self._syncing_options:
@@ -6479,8 +11125,8 @@ class WidgetsApp:
 
     def _apply_option(self, key: str, value: float):
         if key == "opacity":
-            value = min(1.0, max(0.30, float(value)))
-            if abs(value - self.opacity) < 1e-6:
+            value = round(min(1.0, max(0.30, float(value))), 3)
+            if abs(value - self.opacity) < 1e-9:
                 return
             self.opacity = value
             self.config["opacity"] = value
@@ -6492,7 +11138,9 @@ class WidgetsApp:
         if definition is None:
             return
         lower, upper = definition[2], definition[3]
-        value = min(upper, max(lower, float(value)))
+        value = round(
+            min(upper, max(lower, float(value))), definition[5]
+        )
         self.config[key] = value
         for field in self.fields.values():
             field.apply_settings()
@@ -6502,10 +11150,276 @@ class WidgetsApp:
         self._sync_option_widgets()
         self._schedule_save_config()
 
+    def apply_matrix_option(self, key: str, value: float):
+        definition = MATRIX_OPTION_MAP.get(key)
+        if definition is None:
+            return
+        lower, upper = definition[2], definition[3]
+        value = round(
+            min(upper, max(lower, float(value))), definition[5]
+        )
+        self.config[key] = value
+        for record in self.records.values():
+            card = record.get("matrix")
+            if card is not None:
+                card.config_changed(key)
+        self._sync_matrix_menus()
+        self._schedule_save_config()
+
+    def apply_matrix_color(self, color_value: str):
+        if color_value not in MATRIX_COLOR_VALUES:
+            return
+        self.config["matrix_color"] = color_value
+        for record in self.records.values():
+            card = record.get("matrix")
+            if card is not None:
+                card.config_changed("matrix_color")
+        self._sync_matrix_menus()
+        self._schedule_save_config()
+
+    def apply_clock_option(self, key: str, value):
+        if key in CLOCK_OPTION_MAP:
+            definition = CLOCK_OPTION_MAP[key]
+            try:
+                numeric = float(value)
+            except (TypeError, ValueError):
+                return
+            lower, upper = definition[2], definition[3]
+            numeric = min(upper, max(lower, numeric))
+            if key == "clock_size":
+                value = int(round(numeric))
+            else:
+                value = round(numeric, definition[5])
+            self.config[key] = value
+        elif key == "clock_color":
+            if value not in CLOCK_COLOR_VALUES:
+                return
+            self.config[key] = value
+        elif key == "clock_zone_mode":
+            if value not in CLOCK_ZONE_VALUES:
+                return
+            self.config[key] = value
+        elif key == "clock_layout":
+            if value not in CLOCK_LAYOUT_VALUES:
+                return
+            self.config[key] = value
+        elif key == "clock_numerals":
+            if value not in CLOCK_NUMERAL_VALUES:
+                return
+            self.config[key] = value
+        elif key in CLOCK_BOOL_OPTIONS:
+            self.config[key] = bool(value)
+        else:
+            return
+        for record in self.records.values():
+            card = record.get("clock")
+            if card is not None:
+                card.apply_config()
+        self._sync_clock_menus()
+        self._schedule_save_config()
+
+    def _widget_custom_numeric(self, option_key, widget_key):
+        definition = WIDGET_CUSTOM_NUMERIC_MAP[option_key]
+        default = float(
+            WIDGET_CUSTOM_MAP_DEFAULTS[option_key].get(
+                widget_key, definition[2]
+            )
+        )
+        values = self.config.get(option_key)
+        value = (
+            values.get(widget_key, default)
+            if isinstance(values, dict)
+            else default
+        )
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            value = default
+        return min(float(definition[3]), max(float(definition[2]), value))
+
+    def set_widget_resize(
+        self, widget_key, scale, width_scale, persist=True
+    ):
+        scale_def = WIDGET_CUSTOM_NUMERIC_MAP["widget_scale"]
+        width_def = WIDGET_CUSTOM_NUMERIC_MAP["widget_width_scale"]
+        scale = min(
+            float(scale_def[3]),
+            max(float(scale_def[2]), float(scale)),
+        )
+        width_scale = min(
+            float(width_def[3]),
+            max(float(width_def[2]), float(width_scale)),
+        )
+        previous_scale = self._widget_custom_numeric(
+            "widget_scale", widget_key
+        )
+        previous_width = self._widget_custom_numeric(
+            "widget_width_scale", widget_key
+        )
+        scale = round(scale, 3)
+        width_scale = round(width_scale, 3)
+        if (
+            abs(scale - previous_scale) < 0.0005
+            and abs(width_scale - previous_width) < 0.0005
+        ):
+            return False
+        self.config.setdefault("widget_scale", {})[widget_key] = scale
+        self.config.setdefault("widget_width_scale", {})[
+            widget_key
+        ] = width_scale
+        self._apply_widget_customization_change(widget_key)
+        if persist:
+            self._schedule_save_config()
+        return True
+
+    def apply_widget_custom_setting(self, widget_key, setting, value):
+        changed = False
+        if setting in WIDGET_CUSTOM_NUMERIC_MAP:
+            definition = WIDGET_CUSTOM_NUMERIC_MAP[setting]
+            try:
+                numeric = float(value)
+            except (TypeError, ValueError):
+                return False
+            numeric = min(
+                float(definition[3]),
+                max(float(definition[2]), numeric),
+            )
+            numeric = round(numeric, int(definition[5]))
+            mapping = self.config.setdefault(setting, {})
+            if mapping.get(widget_key) != numeric:
+                mapping[widget_key] = numeric
+                changed = True
+        elif setting == "widget_accent":
+            if value not in WIDGET_ACCENT_VALUES:
+                return False
+            mapping = self.config.setdefault("widget_accent", {})
+            if mapping.get(widget_key) != value:
+                mapping[widget_key] = value
+                changed = True
+        elif setting in WIDGET_CUSTOM_BOOL_OPTIONS:
+            mapping = self.config.setdefault(setting, {})
+            new_value = bool(value)
+            if mapping.get(widget_key) != new_value:
+                mapping[widget_key] = new_value
+                changed = True
+        elif setting in WIDGET_SPECIFIC_BOOL_OPTIONS:
+            new_value = bool(value)
+            if bool(self.config.get(setting, True)) != new_value:
+                self.config[setting] = new_value
+                changed = True
+        elif setting == "battery_history_interval":
+            if value not in BATTERY_HISTORY_VALUES:
+                return False
+            if self.config.get(setting) != value:
+                self.config[setting] = value
+                changed = True
+        elif setting in WIDGET_SPECIFIC_NUMERIC_MAP:
+            definition = WIDGET_SPECIFIC_NUMERIC_MAP[setting]
+            try:
+                numeric = float(value)
+            except (TypeError, ValueError):
+                return False
+            numeric = min(
+                float(definition[3]),
+                max(float(definition[2]), numeric),
+            )
+            if int(definition[5]) == 0:
+                numeric = int(round(numeric))
+            else:
+                numeric = round(numeric, int(definition[5]))
+            if self.config.get(setting) != numeric:
+                self.config[setting] = numeric
+                changed = True
+        else:
+            return False
+        if not changed:
+            return False
+        if setting == "top_process_count":
+            self.system.top_n = int(self.config["top_process_count"])
+            self.stats = self.system.sample()
+            for record in self.records.values():
+                record["status"].update(self.stats)
+        elif setting == "deepseek_window_hours":
+            self.deepseek.window_seconds = (
+                int(self.config["deepseek_window_hours"]) * 3600
+            )
+            self.deepseek.request_fetch()
+        elif setting == "disk_top_files":
+            self.disk.top_n = int(self.config["disk_top_files"])
+            self.disk.request_scan()
+        self._apply_widget_customization_change(widget_key)
+        self._schedule_save_config()
+        return True
+
+    def _reset_widget_customization(self, widget_key):
+        for option_key, defaults in WIDGET_CUSTOM_MAP_DEFAULTS.items():
+            mapping = self.config.setdefault(option_key, {})
+            mapping[widget_key] = defaults[widget_key]
+        for option_key, defaults in WIDGET_CUSTOM_BOOL_DEFAULTS.items():
+            mapping = self.config.setdefault(option_key, {})
+            mapping[widget_key] = defaults[widget_key]
+        accents = self.config.setdefault("widget_accent", {})
+        accents[widget_key] = "theme"
+        for setting in WIDGET_SPECIFIC_BY_WIDGET.get(widget_key, ()):
+            if setting in WIDGET_SPECIFIC_BOOL_OPTIONS:
+                self.config[setting] = WIDGET_SPECIFIC_BOOL_DEFAULTS.get(
+                    setting, True
+                )
+            elif setting in WIDGET_SPECIFIC_NUMERIC_MAP:
+                self.config[setting] = WIDGET_SPECIFIC_NUMERIC_MAP[
+                    setting
+                ][6]
+            elif setting in WIDGET_SPECIFIC_CHOICE_LABELS:
+                self.config[
+                    setting
+                ] = BATTERY_HISTORY_DEFAULT
+        if widget_key == "status":
+            self.system.top_n = int(self.config["top_process_count"])
+            self.stats = self.system.sample()
+            for record in self.records.values():
+                record["status"].update(self.stats)
+        elif widget_key == "deepseek":
+            self.deepseek.window_seconds = (
+                int(self.config["deepseek_window_hours"]) * 3600
+            )
+            self.deepseek.request_fetch()
+        elif widget_key == "disk":
+            self.disk.top_n = int(self.config["disk_top_files"])
+            self.disk.request_scan()
+        self._apply_widget_customization_change(widget_key)
+        self._sync_option_widgets()
+        self._schedule_save_config()
+
+    def _apply_widget_customization_change(self, widget_key=None):
+        self._apply_style(force=True)
+        for record in self.records.values():
+            for key, card in record.items():
+                if widget_key is not None and key != widget_key:
+                    continue
+                apply = getattr(card, "apply_card_customization", None)
+                if not callable(apply):
+                    continue
+                try:
+                    apply()
+                except Exception:
+                    LOGGER.exception(
+                        "Could not apply customization for %s", key
+                    )
+        self._sync_option_widgets()
+
+    def close_control_options(self):
+        for control in self.controls.values():
+            panel = control.get("options_window")
+            if panel is not None and panel.get_visible():
+                panel.hide()
+                self._update_gear_state(control)
+
     def _on_options_clicked(self, _button, key: str):
         control = self.controls.get(key)
         if control is None:
             return
+        self._close_matrix_menus()
+        self._close_clock_menus()
         panel = control.get("options_window")
         if panel is None:
             panel = self._create_options_window(control)
@@ -6698,6 +11612,13 @@ class WidgetsApp:
                 field.tick(elapsed)
             except Exception:
                 LOGGER.exception("Bubble physics update failed")
+        for record in list(self.records.values()):
+            card = record.get("matrix")
+            if card is not None and card.should_animate():
+                try:
+                    card.tick(elapsed)
+                except Exception:
+                    LOGGER.exception("Matrix animation update failed")
         if not self._needs_animation():
             self.animation_timer_id = None
             self.last_animation_time = time.monotonic()
@@ -6715,6 +11636,9 @@ class WidgetsApp:
         colors = load_theme_colors()
         self.colors = colors
         stylesheet = build_css(colors, self.opacity)
+        stylesheet += "\n" + build_widget_custom_css(
+            colors, self.opacity, self.config
+        )
         try:
             self.css_provider.load_from_data(stylesheet.encode("utf-8"))
         except Exception:
@@ -6729,6 +11653,12 @@ class WidgetsApp:
             battery = record.get("battery")
             if battery is not None:
                 battery.chart.queue_draw()
+            matrix = record.get("matrix")
+            if matrix is not None:
+                matrix.canvas.queue_draw()
+            clock = record.get("clock")
+            if clock is not None:
+                clock.canvas.queue_draw()
 
 
 def main() -> int:

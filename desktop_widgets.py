@@ -3779,6 +3779,22 @@ def make_update_button(on_click, tooltip: str) -> Gtk.Button:
     return button
 
 
+def make_gear_button(on_click, tooltip: str) -> Gtk.Button:
+    button = Gtk.Button()
+    button.set_relief(Gtk.ReliefStyle.NONE)
+    button.set_can_focus(False)
+    button.set_focus_on_click(False)
+    button.set_tooltip_text(tooltip)
+    button.get_style_context().add_class("update-btn")
+    button.add(
+        Gtk.Image.new_from_icon_name(
+            "emblem-system-symbolic", Gtk.IconSize.BUTTON
+        )
+    )
+    button.connect("clicked", lambda _button: on_click())
+    return button
+
+
 def monitor_key(monitor) -> str:
     base = None
     try:
@@ -4032,6 +4048,11 @@ class CardCustomizationMixin:
         self.apply_card_customization()
         GLib.timeout_add(120, self._apply_card_resize_cursor)
 
+    def _on_card_settings_clicked(self):
+        self.app.toggle_widget_custom_panel(
+            self.widget_key, self.monitor
+        )
+
     def _apply_card_resize_cursor(self):
         try:
             cursor = Gdk.Cursor.new_from_name(
@@ -4140,6 +4161,7 @@ class CardCustomizationMixin:
 class WeatherCard(CardCustomizationMixin):
     def __init__(self, app, monitor, labels: list[str]):
         self.app = app
+        self.monitor = monitor
         self.window = create_layer_window(
             monitor,
             "omarchy-weather-widget",
@@ -4166,6 +4188,15 @@ class WeatherCard(CardCustomizationMixin):
             make_update_button(
                 lambda: self.app.refresh_widget("weather"),
                 "Update weather",
+            ),
+            False,
+            False,
+            0,
+        )
+        header.pack_end(
+            make_gear_button(
+                self._on_card_settings_clicked,
+                "Weather settings",
             ),
             False,
             False,
@@ -4262,6 +4293,7 @@ class WeatherCard(CardCustomizationMixin):
 class StatusCard(CardCustomizationMixin):
     def __init__(self, app, monitor):
         self.app = app
+        self.monitor = monitor
         self.window = create_layer_window(
             monitor,
             "omarchy-pc-status-widget",
@@ -4288,6 +4320,15 @@ class StatusCard(CardCustomizationMixin):
             make_update_button(
                 lambda: self.app.refresh_widget("status"),
                 "Update PC status",
+            ),
+            False,
+            False,
+            0,
+        )
+        header.pack_end(
+            make_gear_button(
+                self._on_card_settings_clicked,
+                "PC Status settings",
             ),
             False,
             False,
@@ -4404,6 +4445,7 @@ class StatusCard(CardCustomizationMixin):
 class CurrencyCard(CardCustomizationMixin):
     def __init__(self, app, monitor):
         self.app = app
+        self.monitor = monitor
         self.data = None
         self.active_range = None
         self.window = create_layer_window(
@@ -4454,6 +4496,15 @@ class CurrencyCard(CardCustomizationMixin):
             make_update_button(
                 lambda: self.app.refresh_widget("currency"),
                 "Update currency",
+            ),
+            False,
+            False,
+            0,
+        )
+        right_box.pack_start(
+            make_gear_button(
+                self._on_card_settings_clicked,
+                "Currency settings",
             ),
             False,
             False,
@@ -4662,6 +4713,7 @@ class CustomAppsCard(CardCustomizationMixin):
 
     def __init__(self, app, monitor):
         self.app = app
+        self.monitor = monitor
         self.columns = self._configured_columns()
         self._last_columns = self.columns
         self.window = create_layer_window(
@@ -4690,6 +4742,15 @@ class CustomAppsCard(CardCustomizationMixin):
             make_update_button(
                 lambda: self.app.refresh_widget("apps"),
                 "Reload custom apps",
+            ),
+            False,
+            False,
+            0,
+        )
+        header.pack_end(
+            make_gear_button(
+                self._on_card_settings_clicked,
+                "Custom Apps settings",
             ),
             False,
             False,
@@ -4777,6 +4838,7 @@ class CalendarCard(CardCustomizationMixin):
 
     def __init__(self, app, monitor):
         self.app = app
+        self.monitor = monitor
         today = datetime.date.today()
         self.today = today
         self.view_year = today.year
@@ -4816,6 +4878,15 @@ class CalendarCard(CardCustomizationMixin):
             make_update_button(
                 lambda: self.app.refresh_widget("calendar"),
                 "Update calendar",
+            ),
+            False,
+            False,
+            0,
+        )
+        title_right.pack_start(
+            make_gear_button(
+                self._on_card_settings_clicked,
+                "Calendar settings",
             ),
             False,
             False,
@@ -4955,6 +5026,7 @@ class CalendarCard(CardCustomizationMixin):
 class DeepSeekCard(CardCustomizationMixin):
     def __init__(self, app, monitor):
         self.app = app
+        self.monitor = monitor
         self.window = create_layer_window(
             monitor,
             "omarchy-deepseek-widget",
@@ -4983,6 +5055,15 @@ class DeepSeekCard(CardCustomizationMixin):
             make_update_button(
                 lambda: self.app.refresh_widget("deepseek"),
                 "Update DeepSeek usage",
+            ),
+            False,
+            False,
+            0,
+        )
+        header.pack_end(
+            make_gear_button(
+                self._on_card_settings_clicked,
+                "DeepSeek settings",
             ),
             False,
             False,
@@ -5083,6 +5164,7 @@ class DeepSeekCard(CardCustomizationMixin):
 class DiskCard(CardCustomizationMixin):
     def __init__(self, app, monitor):
         self.app = app
+        self.monitor = monitor
         self.data = None
         self.window = create_layer_window(
             monitor,
@@ -5104,6 +5186,15 @@ class DiskCard(CardCustomizationMixin):
             make_update_button(
                 lambda: self.app.refresh_widget("disk"),
                 "Update disk usage",
+            ),
+            False,
+            False,
+            0,
+        )
+        header.pack_end(
+            make_gear_button(
+                self._on_card_settings_clicked,
+                "Disk settings",
             ),
             False,
             False,
@@ -5369,6 +5460,7 @@ class DiskCard(CardCustomizationMixin):
 class TodoCard(CardCustomizationMixin):
     def __init__(self, app, monitor):
         self.app = app
+        self.monitor = monitor
         self._rendering = False
         self._rendered_show_completed = bool(
             app.config.get("todo_show_completed", True)
@@ -5402,6 +5494,15 @@ class TodoCard(CardCustomizationMixin):
             make_update_button(
                 lambda: self.app.refresh_widget("todo"),
                 "Reload to-do list",
+            ),
+            False,
+            False,
+            0,
+        )
+        header.pack_end(
+            make_gear_button(
+                self._on_card_settings_clicked,
+                "To Do settings",
             ),
             False,
             False,
@@ -5953,6 +6054,7 @@ class ClockCard(CardCustomizationMixin):
         if self.menu_window is None:
             self.app._close_matrix_menus()
             self.app._close_clock_menus()
+            self.app._close_widget_custom_panels()
             self._build_menu()
             self.app.close_control_options()
             self.menu_window.show_all()
@@ -5962,6 +6064,7 @@ class ClockCard(CardCustomizationMixin):
         else:
             self.app._close_matrix_menus()
             self.app._close_clock_menus()
+            self.app._close_widget_custom_panels()
             self.app.close_control_options()
             self.sync_menu_controls()
             self.menu_window.show_all()
@@ -6075,6 +6178,9 @@ class ClockCard(CardCustomizationMixin):
             smooth = self.menu_switches.get("clock_smooth_seconds")
             if smooth is not None:
                 smooth.set_sensitive(self._show_seconds())
+            shared = getattr(self, "shared_controls", None)
+            if shared is not None:
+                self.app._sync_custom_controls_safely(shared)
         finally:
             self._syncing_menu = False
 
@@ -6298,6 +6404,21 @@ class ClockCard(CardCustomizationMixin):
             ("clock_smooth_seconds", "Smooth second hand"),
         ):
             add_switch_row(key, label_text)
+        self.shared_controls = {
+            "custom_scales": {},
+            "custom_values": {},
+            "custom_switches": {},
+            "custom_choice_buttons": {},
+            "custom_color_buttons": {},
+        }
+        shared_page = self.app._build_widget_custom_page(
+            self.shared_controls,
+            "clock",
+            "Analog Clock",
+            include_heading=False,
+        )
+        menu.pack_start(shared_page, False, False, 0)
+        self.app.shared_card_controls["clock"] = self.shared_controls
         window.add(menu)
         window.show_all()
         window.hide()
@@ -6804,6 +6925,7 @@ class MatrixCard(CardCustomizationMixin):
         if self.menu_popover is None:
             self.app._close_matrix_menus()
             self.app._close_clock_menus()
+            self.app._close_widget_custom_panels()
             self._build_menu()
             self.app.close_control_options()
             self.menu_popover.popup()
@@ -6813,6 +6935,7 @@ class MatrixCard(CardCustomizationMixin):
         else:
             self.app._close_matrix_menus()
             self.app._close_clock_menus()
+            self.app._close_widget_custom_panels()
             self.app.close_control_options()
             self.sync_menu_controls()
             self.menu_popover.popup()
@@ -6864,6 +6987,9 @@ class MatrixCard(CardCustomizationMixin):
                     context.add_class("active")
                 else:
                     context.remove_class("active")
+            shared = getattr(self, "shared_controls", None)
+            if shared is not None:
+                self.app._sync_custom_controls_safely(shared)
         finally:
             self._syncing_menu = False
 
@@ -6968,6 +7094,21 @@ class MatrixCard(CardCustomizationMixin):
             menu.pack_start(row, False, False, 0)
             self.menu_scales[option_key] = scale
             self.menu_values[option_key] = value_label
+        self.shared_controls = {
+            "custom_scales": {},
+            "custom_values": {},
+            "custom_switches": {},
+            "custom_choice_buttons": {},
+            "custom_color_buttons": {},
+        }
+        shared_page = self.app._build_widget_custom_page(
+            self.shared_controls,
+            "matrix",
+            "Matrix Rain",
+            include_heading=False,
+        )
+        menu.pack_start(shared_page, False, False, 0)
+        self.app.shared_card_controls["matrix"] = self.shared_controls
         popover.add(menu)
         popover.show_all()
         self.menu_popover = popover
@@ -7299,6 +7440,7 @@ class MatrixCard(CardCustomizationMixin):
 class BatteryCard(CardCustomizationMixin):
     def __init__(self, app, monitor):
         self.app = app
+        self.monitor = monitor
         self.data = None
         self._chart_points = []
         self.window = create_layer_window(
@@ -7348,6 +7490,15 @@ class BatteryCard(CardCustomizationMixin):
             make_update_button(
                 lambda: self.app.refresh_widget("battery"),
                 "Update battery",
+            ),
+            False,
+            False,
+            0,
+        )
+        header_right.pack_start(
+            make_gear_button(
+                self._on_card_settings_clicked,
+                "Battery settings",
             ),
             False,
             False,
@@ -7705,6 +7856,7 @@ class YouTubeCard(CardCustomizationMixin):
 
     def __init__(self, app, monitor):
         self.app = app
+        self.monitor = monitor
         self.quality = "best"
         self.window = create_layer_window(
             monitor,
@@ -7735,6 +7887,15 @@ class YouTubeCard(CardCustomizationMixin):
             make_update_button(
                 lambda: self.app.refresh_widget("youtube"),
                 "Refresh download status",
+            ),
+            False,
+            False,
+            0,
+        )
+        header.pack_end(
+            make_gear_button(
+                self._on_card_settings_clicked,
+                "YouTube settings",
             ),
             False,
             False,
@@ -8773,6 +8934,8 @@ class WidgetsApp:
         self.records = {}
         self.fields = {}
         self.controls = {}
+        self.custom_panels = {}
+        self.shared_card_controls = {}
         self.any_desktop_visible = True
         self.animation_timer_id = None
         self.visibility_timer_id = None
@@ -8983,6 +9146,7 @@ class WidgetsApp:
         self.any_desktop_visible = any_visible
         if not any_visible:
             self._close_clock_menus()
+            self._close_widget_custom_panels()
         if previous_any != any_visible:
             LOGGER.info(
                 "Desktop widgets %s",
@@ -10099,6 +10263,7 @@ class WidgetsApp:
                     elif window.get_visible():
                         window.hide()
                     if not visible:
+                        self._hide_widget_custom_panel(widget_key)
                         close_menu = getattr(card, "close_menu", None)
                         if callable(close_menu):
                             close_menu()
@@ -10206,7 +10371,6 @@ class WidgetsApp:
         stack.set_vhomogeneous(False)
         for tab_key, tab_label in (
             ("widgets", "WIDGETS"),
-            ("customize", "CUSTOMIZE"),
             ("bubbles", "BUBBLES"),
             ("snap", "SNAP"),
             ("presets", "PRESETS"),
@@ -10253,71 +10417,6 @@ class WidgetsApp:
             widgets_page.pack_start(switch_row, False, False, 0)
             control["widget_switches"][widget_key] = switch
         stack.add_named(widgets_page, "widgets")
-
-        customize_page = Gtk.Box(
-            orientation=Gtk.Orientation.VERTICAL, spacing=5
-        )
-        customize_page.pack_start(
-            make_label("CUSTOMIZE WIDGET", "options-section"),
-            False,
-            False,
-            0,
-        )
-        picker_box = Gtk.Box(
-            orientation=Gtk.Orientation.VERTICAL, spacing=3
-        )
-        for row_start in (0, 6):
-            picker_row = Gtk.Box(
-                orientation=Gtk.Orientation.HORIZONTAL,
-                spacing=4,
-                homogeneous=True,
-            )
-            for widget_key, widget_label in WIDGET_OPTIONS[
-                row_start : row_start + 6
-            ]:
-                button = Gtk.Button(
-                    label=WIDGET_PICKER_LABELS.get(
-                        widget_key, widget_label
-                    )
-                )
-                button.set_relief(Gtk.ReliefStyle.NONE)
-                button.set_can_focus(False)
-                button.set_focus_on_click(False)
-                button.get_style_context().add_class("tab-btn")
-                button.connect(
-                    "clicked",
-                    self._on_custom_picker_clicked,
-                    control,
-                    widget_key,
-                )
-                picker_row.pack_start(button, True, True, 0)
-                control["custom_picker_buttons"][widget_key] = button
-            picker_box.pack_start(picker_row, False, False, 0)
-        customize_page.pack_start(picker_box, False, False, 0)
-        resize_note = make_label(
-            "Drag a widget's bottom-right corner to resize it.",
-            "footer",
-        )
-        resize_note.set_line_wrap(True)
-        resize_note.set_max_width_chars(52)
-        customize_page.pack_start(resize_note, False, False, 0)
-        custom_stack = Gtk.Stack()
-        custom_stack.set_transition_type(
-            Gtk.StackTransitionType.NONE
-        )
-        custom_stack.set_hhomogeneous(False)
-        custom_stack.set_vhomogeneous(False)
-        for widget_key, widget_label in WIDGET_OPTIONS:
-            page = self._build_widget_custom_page(
-                control, widget_key, widget_label
-            )
-            custom_stack.add_named(page, widget_key)
-        control["custom_stack"] = custom_stack
-        control["custom_widget"] = WIDGET_OPTIONS[0][0]
-        customize_page.pack_start(
-            custom_stack, False, False, 0
-        )
-        stack.add_named(customize_page, "customize")
 
         bubbles_page = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL, spacing=5
@@ -10605,23 +10704,21 @@ class WidgetsApp:
             return f"{value:.{digits}f}{unit}"
         return f"{value:.{digits}f}"
 
-    def _build_widget_custom_page(self, control, widget_key, widget_label):
+    def _build_widget_custom_page(
+        self,
+        control,
+        widget_key,
+        widget_label,
+        include_heading=True,
+    ):
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
-        page.pack_start(
-            make_label(widget_label.upper(), "options-section"),
-            False,
-            False,
-            0,
-        )
-        if widget_key in ("matrix", "clock"):
-            note = make_label(
-                "Use the widget gear for the dedicated Matrix or Clock "
-                "controls. Drag the bottom-right corner to resize it.",
-                "footer",
+        if include_heading:
+            page.pack_start(
+                make_label(widget_label.upper(), "options-section"),
+                False,
+                False,
+                0,
             )
-            note.set_line_wrap(True)
-            note.set_max_width_chars(52)
-            page.pack_start(note, False, False, 0)
 
         def add_slider(setting, label_text):
             if setting in WIDGET_CUSTOM_NUMERIC_MAP:
@@ -10952,6 +11049,189 @@ class WidgetsApp:
             return f"{value:.{digits}f} px"
         return f"{value:.{digits}f}"
 
+    def _sync_custom_controls(self, control):
+        for (
+            widget_key,
+            setting,
+        ), scale in control.get("custom_scales", {}).items():
+            if setting in WIDGET_CUSTOM_NUMERIC_MAP:
+                value = self._widget_custom_numeric(
+                    setting, widget_key
+                )
+            else:
+                definition = WIDGET_SPECIFIC_NUMERIC_MAP[setting]
+                default = float(definition[6])
+                try:
+                    value = float(self.config.get(setting, default))
+                except (TypeError, ValueError):
+                    value = default
+                value = min(
+                    float(definition[3]),
+                    max(float(definition[2]), value),
+                )
+            scale.set_value(value)
+            label = control.get("custom_values", {}).get(
+                (widget_key, setting)
+            )
+            if label is not None:
+                label.set_text(self._format_custom_value(setting, value))
+        for (
+            widget_key,
+            setting,
+        ), switch in control.get("custom_switches", {}).items():
+            switch.set_active(
+                self._widget_custom_bool_value(widget_key, setting)
+            )
+        for (
+            widget_key,
+            setting,
+            value,
+        ), button in control.get(
+            "custom_choice_buttons", {}
+        ).items():
+            current = self.config.get(setting, BATTERY_HISTORY_DEFAULT)
+            context = button.get_style_context()
+            if value == current:
+                context.add_class("active")
+            else:
+                context.remove_class("active")
+        accents = self.config.get("widget_accent", {})
+        for (
+            widget_key,
+            color_value,
+        ), button in control.get(
+            "custom_color_buttons", {}
+        ).items():
+            current = (
+                accents.get(widget_key, "theme")
+                if isinstance(accents, dict)
+                else "theme"
+            )
+            context = button.get_style_context()
+            if color_value == current:
+                context.add_class("active")
+            else:
+                context.remove_class("active")
+
+    def _sync_custom_controls_safely(self, control):
+        previous = self._syncing_options
+        self._syncing_options = True
+        try:
+            self._sync_custom_controls(control)
+        finally:
+            self._syncing_options = previous
+
+    def _create_widget_custom_panel(
+        self, monitor, widget_key, widget_label
+    ):
+        window = create_top_center_window(
+            monitor,
+            f"omarchy-{widget_key}-options",
+            430,
+            86,
+        )
+        GtkLayerShell.set_keyboard_mode(
+            window, GtkLayerShell.KeyboardMode.ON_DEMAND
+        )
+        window.set_accept_focus(True)
+        menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        menu.get_style_context().add_class("options-panel")
+        header = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL, spacing=8
+        )
+        title = make_label(
+            f"{widget_label.upper()} SETTINGS", "options-title"
+        )
+        title.set_hexpand(True)
+        header.pack_start(title, True, True, 0)
+        close = Gtk.Button(label="Close")
+        close.set_relief(Gtk.ReliefStyle.NONE)
+        close.set_can_focus(False)
+        close.set_focus_on_click(False)
+        close.get_style_context().add_class("option-close")
+        close.connect(
+            "clicked",
+            lambda _button, key=widget_key: self._hide_widget_custom_panel(
+                key
+            ),
+        )
+        header.pack_end(close, False, False, 0)
+        menu.pack_start(header, False, False, 0)
+        controls = {
+            "custom_scales": {},
+            "custom_values": {},
+            "custom_switches": {},
+            "custom_choice_buttons": {},
+            "custom_color_buttons": {},
+        }
+        page = self._build_widget_custom_page(
+            controls,
+            widget_key,
+            widget_label,
+            include_heading=False,
+        )
+        menu.pack_start(page, False, False, 0)
+        window.add(menu)
+        window.show_all()
+        window.hide()
+        panel_id = f"{monitor_key(monitor)}|{widget_key}"
+        self.custom_panels[panel_id] = {
+            "window": window,
+            "controls": controls,
+        }
+        self._sync_custom_controls_safely(controls)
+        return window
+
+    def toggle_widget_custom_panel(self, widget_key, monitor):
+        panel_id = f"{monitor_key(monitor)}|{widget_key}"
+        panel = self.custom_panels.get(panel_id)
+        if panel is None:
+            self._close_matrix_menus()
+            self._close_clock_menus()
+            self._close_widget_custom_panels()
+            self.close_control_options()
+            label = dict(WIDGET_OPTIONS).get(
+                widget_key, widget_key.replace("_", " ").title()
+            )
+            self._create_widget_custom_panel(
+                monitor, widget_key, label
+            )
+            panel = self.custom_panels[panel_id]
+            self._sync_custom_controls_safely(panel["controls"])
+            panel["window"].show_all()
+            return
+        window = panel["window"]
+        if window.get_visible():
+            window.hide()
+            return
+        self._close_matrix_menus()
+        self._close_clock_menus()
+        self._close_widget_custom_panels(
+            except_panel_id=panel_id
+        )
+        self.close_control_options()
+        self._sync_custom_controls_safely(panel["controls"])
+        window.show_all()
+
+    def _close_widget_custom_panels(self, except_panel_id=None):
+        for panel_id, panel in self.custom_panels.items():
+            if (
+                except_panel_id is not None
+                and panel_id == except_panel_id
+            ):
+                continue
+            window = panel.get("window")
+            if window is not None and window.get_visible():
+                window.hide()
+
+    def _hide_widget_custom_panel(self, widget_key):
+        for panel_id, panel in self.custom_panels.items():
+            if panel_id.rsplit("|", 1)[-1] != widget_key:
+                continue
+            window = panel.get("window")
+            if window is not None and window.get_visible():
+                window.hide()
+
     def _sync_option_widgets(self):
         self._syncing_options = True
         try:
@@ -11006,81 +11286,11 @@ class WidgetsApp:
                         label.set_text(
                             self._format_option_value(key, value)
                         )
-                for (
-                    widget_key,
-                    setting,
-                ), scale in control.get("custom_scales", {}).items():
-                    if setting in WIDGET_CUSTOM_NUMERIC_MAP:
-                        value = self._widget_custom_numeric(
-                            setting, widget_key
-                        )
-                    else:
-                        definition = WIDGET_SPECIFIC_NUMERIC_MAP[
-                            setting
-                        ]
-                        default = float(definition[6])
-                        try:
-                            value = float(
-                                self.config.get(setting, default)
-                            )
-                        except (TypeError, ValueError):
-                            value = default
-                        value = min(
-                            float(definition[3]),
-                            max(float(definition[2]), value),
-                        )
-                    scale.set_value(value)
-                    label = control.get("custom_values", {}).get(
-                        (widget_key, setting)
-                    )
-                    if label is not None:
-                        label.set_text(
-                            self._format_custom_value(
-                                setting, value
-                            )
-                        )
-                for (
-                    widget_key,
-                    setting,
-                ), switch in control.get("custom_switches", {}).items():
-                    switch.set_active(
-                        self._widget_custom_bool_value(
-                            widget_key, setting
-                        )
-                    )
-                for (
-                    widget_key,
-                    setting,
-                    value,
-                ), button in control.get(
-                    "custom_choice_buttons", {}
-                ).items():
-                    current = self.config.get(
-                        setting, BATTERY_HISTORY_DEFAULT
-                    )
-                    context = button.get_style_context()
-                    if value == current:
-                        context.add_class("active")
-                    else:
-                        context.remove_class("active")
-                accents = self.config.get("widget_accent", {})
-                for (
-                    widget_key,
-                    color_value,
-                ), button in control.get(
-                    "custom_color_buttons", {}
-                ).items():
-                    current = (
-                        accents.get(widget_key, "theme")
-                        if isinstance(accents, dict)
-                        else "theme"
-                    )
-                    context = button.get_style_context()
-                    if color_value == current:
-                        context.add_class("active")
-                    else:
-                        context.remove_class("active")
-                self._update_custom_picker(control)
+                self._sync_custom_controls(control)
+            for panel in self.custom_panels.values():
+                self._sync_custom_controls(panel.get("controls", {}))
+            for controls in self.shared_card_controls.values():
+                self._sync_custom_controls(controls)
             self._sync_matrix_menus()
             self._sync_clock_menus()
         finally:
@@ -11420,6 +11630,7 @@ class WidgetsApp:
             return
         self._close_matrix_menus()
         self._close_clock_menus()
+        self._close_widget_custom_panels()
         panel = control.get("options_window")
         if panel is None:
             panel = self._create_options_window(control)

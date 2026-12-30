@@ -16,7 +16,8 @@
     "network": true,
     "media": true,
     "pomodoro": true,
-    "mixer": true
+    "mixer": true,
+    "notes": true
   },
   "bubbles_enabled": false,
   "snap_enabled": true,
@@ -56,6 +57,8 @@
   "clock_show_seconds": true,
   "clock_smooth_seconds": true,
   "clock_widget_opacity": 1.0,
+  "widget_controls_position": "bottom",
+  "active_preset": "Dashboard",
   "widget_scale": {
     "weather": 1.0,
     "status": 1.0,
@@ -72,7 +75,8 @@
     "network": 1.0,
     "media": 1.0,
     "pomodoro": 1.0,
-    "mixer": 1.0
+    "mixer": 1.0,
+    "notes": 1.0
   },
   "widget_width_scale": {
     "weather": 1.0,
@@ -90,7 +94,8 @@
     "network": 1.0,
     "media": 1.0,
     "pomodoro": 1.0,
-    "mixer": 1.0
+    "mixer": 1.0,
+    "notes": 1.0
   },
   "widget_opacity": {
     "weather": 1.0,
@@ -108,7 +113,8 @@
     "network": 1.0,
     "media": 1.0,
     "pomodoro": 1.0,
-    "mixer": 1.0
+    "mixer": 1.0,
+    "notes": 1.0
   },
   "widget_bg_opacity": {
     "weather": 1.0,
@@ -126,7 +132,8 @@
     "network": 1.0,
     "media": 1.0,
     "pomodoro": 1.0,
-    "mixer": 1.0
+    "mixer": 1.0,
+    "notes": 1.0
   },
   "widget_radius": {
     "weather": 22.0,
@@ -144,7 +151,8 @@
     "network": 22.0,
     "media": 22.0,
     "pomodoro": 22.0,
-    "mixer": 22.0
+    "mixer": 22.0,
+    "notes": 22.0
   },
   "widget_show_header": {
     "weather": true,
@@ -162,7 +170,8 @@
     "network": true,
     "media": true,
     "pomodoro": true,
-    "mixer": true
+    "mixer": true,
+    "notes": true
   },
   "widget_show_footer": {
     "weather": true,
@@ -180,7 +189,8 @@
     "network": true,
     "media": true,
     "pomodoro": true,
-    "mixer": true
+    "mixer": true,
+    "notes": true
   },
   "widget_accent": {
     "weather": "theme",
@@ -198,7 +208,8 @@
     "network": "theme",
     "media": "theme",
     "pomodoro": "theme",
-    "mixer": "theme"
+    "mixer": "theme",
+    "notes": "theme"
   },
   "weather_show_details": true,
   "weather_show_tomorrow": true,
@@ -228,9 +239,13 @@
   "pomodoro_auto_start": true,
   "mixer_show_microphone": true,
   "mixer_show_brightness": true,
+  "notes_show_graph": true,
+  "notes_show_sidebar": true,
+  "notes_show_unresolved": true,
   "battery_history_interval": "1h",
   "apps_columns": 3,
   "todo_visible_rows": 8,
+  "notes_graph_height": 150,
   "pomodoro_focus_minutes": 25,
   "pomodoro_break_minutes": 5,
   "pomodoro_long_break_minutes": 15,

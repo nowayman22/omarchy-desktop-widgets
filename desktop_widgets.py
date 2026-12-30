@@ -71,6 +71,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = SCRIPT_DIR / "config.json"
 STATE_PATH = SCRIPT_DIR / "state.json"
 TODO_PATH = SCRIPT_DIR / "todos.json"
+NOTES_PATH = SCRIPT_DIR / "notes.json"
 THEME_COLORS_PATH = (
     Path.home() / ".config" / "omarchy" / "current" / "theme" / "colors.toml"
 )
@@ -80,6 +81,7 @@ CURRENCY_CACHE_PATH = CACHE_DIR / "currency.json"
 DISK_CACHE_PATH = CACHE_DIR / "disk.json"
 DEEPSEEK_STATE_PATH = Path.home() / ".cache" / "deepseek-usage" / "state.json"
 BATTERY_HISTORY_PATH = CACHE_DIR / "battery-history.json"
+CONTROL_SOCKET_PATH = CACHE_DIR / "control.sock"
 LOCK_PATH = CACHE_DIR / "instance.lock"
 
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -112,6 +114,7 @@ WIDGET_OPTIONS = (
     ("media", "Media"),
     ("pomodoro", "Pomodoro"),
     ("mixer", "System Mixer"),
+    ("notes", "Notes"),
 )
 
 CUSTOM_APP_FILES = (
@@ -270,6 +273,31 @@ BATTERY_HISTORY_VALUES = {entry[0] for entry in BATTERY_HISTORY_OPTIONS}
 BATTERY_HISTORY_MAP = {entry[0]: entry for entry in BATTERY_HISTORY_OPTIONS}
 BATTERY_HISTORY_DEFAULT = "5m"
 
+CONTROL_BAR_POSITION_OPTIONS = (
+    ("top", "Up"),
+    ("bottom", "Down"),
+    ("left", "Left"),
+    ("right", "Right"),
+    ("waybar", "Waybar"),
+)
+CONTROL_BAR_POSITION_VALUES = {
+    value for value, _label in CONTROL_BAR_POSITION_OPTIONS
+}
+CONTROL_BAR_POSITION_DEFAULT = "bottom"
+CONTROL_BAR_HEIGHT = 36
+
+TODO_PRIORITY_OPTIONS = (
+    ("none", "NONE"),
+    ("low", "LOW"),
+    ("medium", "MED"),
+    ("high", "HIGH"),
+)
+TODO_PRIORITY_VALUES = {
+    value for value, _label in TODO_PRIORITY_OPTIONS
+}
+TODO_PRIORITY_LABELS = dict(TODO_PRIORITY_OPTIONS)
+TODO_PRIORITY_CYCLE = tuple(value for value, _label in TODO_PRIORITY_OPTIONS)
+
 WIDGET_HAS_FOOTER = {
     "weather",
     "currency",
@@ -280,6 +308,7 @@ WIDGET_HAS_FOOTER = {
     "media",
     "pomodoro",
     "mixer",
+    "notes",
 }
 WIDGET_ACCENT_OPTIONS = CLOCK_COLOR_OPTIONS
 WIDGET_ACCENT_VALUES = CLOCK_COLOR_VALUES
@@ -355,6 +384,9 @@ WIDGET_SPECIFIC_BOOL_OPTIONS = (
     "pomodoro_auto_start",
     "mixer_show_microphone",
     "mixer_show_brightness",
+    "notes_show_graph",
+    "notes_show_sidebar",
+    "notes_show_unresolved",
 )
 WIDGET_SPECIFIC_BOOL_DEFAULTS = {
     key: True for key in WIDGET_SPECIFIC_BOOL_OPTIONS
@@ -372,6 +404,7 @@ WIDGET_SPECIFIC_NUMERIC_OPTIONS = (
     ("top_process_count", "Top process rows", 1, 10, 1, 0, 5, " rows"),
     ("deepseek_window_hours", "Usage window", 1, 168, 1, 0, 24, " h"),
     ("disk_top_files", "Largest files", 1, 15, 1, 0, 8, " files"),
+    ("notes_graph_height", "Graph height", 80, 260, 5, 0, 150, " px"),
     ("pomodoro_focus_minutes", "Focus minutes", 5, 120, 1, 0, 25, " min"),
     ("pomodoro_break_minutes", "Short break", 1, 60, 1, 0, 5, " min"),
     ("pomodoro_long_break_minutes", "Long break", 1, 90, 1, 0, 15, " min"),
@@ -418,6 +451,9 @@ WIDGET_SPECIFIC_BOOL_LABELS = {
     "pomodoro_auto_start": "Auto-start next phase",
     "mixer_show_microphone": "Show microphone",
     "mixer_show_brightness": "Show brightness",
+    "notes_show_graph": "Show link graph",
+    "notes_show_sidebar": "Show note sidebar",
+    "notes_show_unresolved": "Show unresolved links",
 }
 WIDGET_SPECIFIC_CHOICE_LABELS = {
     "battery_history_interval": "History interval",
@@ -439,6 +475,7 @@ WIDGET_PICKER_LABELS = {
     "media": "Media",
     "pomodoro": "Pomodoro",
     "mixer": "Mixer",
+    "notes": "Notes",
 }
 WIDGET_SPECIFIC_BY_WIDGET = {
     "weather": (
@@ -509,6 +546,12 @@ WIDGET_SPECIFIC_BY_WIDGET = {
         "mixer_show_microphone",
         "mixer_show_brightness",
     ),
+    "notes": (
+        "notes_show_graph",
+        "notes_show_sidebar",
+        "notes_show_unresolved",
+        "notes_graph_height",
+    ),
 }
 
 DEFAULT_CONFIG = {
@@ -554,6 +597,8 @@ DEFAULT_CONFIG = {
     "clock_show_seconds": True,
     "clock_smooth_seconds": True,
     "clock_widget_opacity": 1.0,
+    "widget_controls_position": CONTROL_BAR_POSITION_DEFAULT,
+    "active_preset": "",
     "widget_scale": dict(WIDGET_CUSTOM_MAP_DEFAULTS["widget_scale"]),
     "widget_width_scale": dict(
         WIDGET_CUSTOM_MAP_DEFAULTS["widget_width_scale"]
@@ -578,6 +623,7 @@ DEFAULT_CONFIG = {
     "battery_history_interval": BATTERY_HISTORY_DEFAULT,
     "apps_columns": 3,
     "todo_visible_rows": 8,
+    "notes_graph_height": 150,
     "pomodoro_focus_minutes": 25,
     "pomodoro_break_minutes": 5,
     "pomodoro_long_break_minutes": 15,
@@ -1042,6 +1088,13 @@ def load_config() -> dict:
         locations = json.loads(json.dumps(DEFAULT_CONFIG["weather"]))
     config["weather"] = locations
     config["opacity"] = min(1.0, max(0.30, float(config["opacity"])))
+    control_position = config.get(
+        "widget_controls_position", CONTROL_BAR_POSITION_DEFAULT
+    )
+    if control_position not in CONTROL_BAR_POSITION_VALUES:
+        control_position = CONTROL_BAR_POSITION_DEFAULT
+    config["widget_controls_position"] = control_position
+    config["active_preset"] = str(config.get("active_preset") or "")
     return config
 
 
@@ -1095,6 +1148,16 @@ def write_saved_states(states: dict) -> bool:
         return False
 
 
+def _normalize_due_date(value):
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    try:
+        return datetime.date.fromisoformat(text).isoformat()
+    except ValueError:
+        return None
+
+
 def read_todos() -> list[dict]:
     try:
         if not TODO_PATH.exists():
@@ -1113,6 +1176,8 @@ def read_todos() -> list[dict]:
                 text = entry.strip()
                 done = False
                 item_id = None
+                priority = "none"
+                due = ""
             elif isinstance(entry, dict):
                 text = str(entry.get("text", "")).strip()
                 done = bool(entry.get("done", False))
@@ -1120,6 +1185,11 @@ def read_todos() -> list[dict]:
                     item_id = int(entry.get("id"))
                 except (TypeError, ValueError):
                     item_id = None
+                priority = str(entry.get("priority") or "none").lower()
+                if priority not in TODO_PRIORITY_VALUES:
+                    priority = "none"
+                normalized_due = _normalize_due_date(entry.get("due"))
+                due = normalized_due if normalized_due is not None else ""
             else:
                 continue
             if not text:
@@ -1134,6 +1204,8 @@ def read_todos() -> list[dict]:
                     "id": item_id,
                     "text": text[:200],
                     "done": done,
+                    "priority": priority,
+                    "due": due,
                 }
             )
         return todos
@@ -1147,7 +1219,7 @@ def write_todos(todos: list[dict]) -> bool:
         temporary = TODO_PATH.with_suffix(".tmp")
         temporary.write_text(
             json.dumps(
-                {"version": 1, "items": todos},
+                {"version": 2, "items": todos},
                 ensure_ascii=False,
                 indent=2,
             )
@@ -1159,6 +1231,86 @@ def write_todos(todos: list[dict]) -> bool:
         LOGGER.exception("Could not save %s", TODO_PATH)
         return False
 
+
+def _extract_note_links(body: str) -> list[str]:
+    links = []
+    seen = set()
+    for match in re.finditer(r"\[\[([^\[\]\n]+?)\]\]", body or ""):
+        target = match.group(1).split("|", 1)[0].split("#", 1)[0].strip()
+        key = target.casefold()
+        if not target or key in seen:
+            continue
+        seen.add(key)
+        links.append(target)
+    return links
+
+
+def read_notes() -> list[dict]:
+    try:
+        if not NOTES_PATH.exists():
+            return []
+        raw = json.loads(NOTES_PATH.read_text())
+        if isinstance(raw, dict):
+            items = raw.get("notes", raw.get("items", []))
+        elif isinstance(raw, list):
+            items = raw
+        else:
+            items = []
+        notes = []
+        used_ids = set()
+        for entry in items:
+            if not isinstance(entry, dict):
+                continue
+            title = str(entry.get("title") or "Untitled").strip() or "Untitled"
+            body = str(entry.get("body") or "")
+            try:
+                note_id = int(entry.get("id"))
+            except (TypeError, ValueError):
+                note_id = None
+            if note_id is None or note_id <= 0 or note_id in used_ids:
+                note_id = 1
+                while note_id in used_ids:
+                    note_id += 1
+            used_ids.add(note_id)
+            try:
+                created = float(entry.get("created") or time.time())
+            except (TypeError, ValueError):
+                created = time.time()
+            try:
+                updated = float(entry.get("updated") or created)
+            except (TypeError, ValueError):
+                updated = created
+            notes.append(
+                {
+                    "id": note_id,
+                    "title": title[:200],
+                    "body": body[:20000],
+                    "created": created,
+                    "updated": updated,
+                }
+            )
+        return notes
+    except Exception:
+        LOGGER.exception("Could not read %s", NOTES_PATH)
+        return []
+
+
+def write_notes(notes: list[dict]) -> bool:
+    try:
+        temporary = NOTES_PATH.with_suffix(".tmp")
+        temporary.write_text(
+            json.dumps(
+                {"version": 1, "notes": notes},
+                ensure_ascii=False,
+                indent=2,
+            )
+            + "\n"
+        )
+        os.replace(temporary, NOTES_PATH)
+        return True
+    except Exception:
+        LOGGER.exception("Could not save %s", NOTES_PATH)
+        return False
 
 def http_json(url: str, timeout: float = 10.0):
     request = urllib.request.Request(
@@ -3532,6 +3684,30 @@ window, window.background {{
 .todo-entry.done {{
     color: {_rgba(foreground, 0.42 * opacity)};
 }}
+.todo-date-entry {{
+    color: {_rgba(foreground, 0.72 * opacity)};
+    font-size: 11px;
+    padding: 3px 4px;
+}}
+.todo-date-entry.invalid {{
+    border-color: {_rgba(color1, 0.72 * opacity)};
+    color: {_rgba(color1, 0.95 * opacity)};
+}}
+.todo-priority-high {{
+    color: {_rgba(color1, 0.98 * opacity)};
+    border-color: {_rgba(color1, 0.62 * opacity)};
+}}
+.todo-priority-medium {{
+    color: {_rgba(color3, 0.98 * opacity)};
+    border-color: {_rgba(color3, 0.58 * opacity)};
+}}
+.todo-priority-low {{
+    color: {_rgba(color2, 0.96 * opacity)};
+    border-color: {_rgba(color2, 0.50 * opacity)};
+}}
+.todo-priority-none {{
+    color: {_rgba(foreground, 0.55 * opacity)};
+}}
 .todo-scroll,
 .todo-scroll viewport {{
     background-color: transparent;
@@ -3547,6 +3723,85 @@ window, window.background {{
     color: {_rgba(color1, 0.95 * opacity)};
     border-color: {_rgba(color1, 0.55 * opacity)};
     background-color: {_rgba(color1, 0.12 * opacity)};
+}}
+.notes-sidebar {{
+    background-color: {_rgba(background, 0.42 * opacity)};
+    border: 1px solid {_rgba(foreground, 0.14 * opacity)};
+    border-radius: 10px;
+    padding: 6px;
+}}
+.notes-search,
+.notes-title-entry {{
+    background-color: {_rgba(background, 0.55 * opacity)};
+    background-image: none;
+    border: 1px solid {_rgba(foreground, 0.22 * opacity)};
+    border-radius: 6px;
+    box-shadow: none;
+    color: {_rgba(foreground, 0.92 * opacity)};
+    caret-color: {_rgba(accent, 0.95 * opacity)};
+    min-height: 0;
+    padding: 4px 7px;
+}}
+.notes-search {{
+    font-size: 11px;
+}}
+.notes-title-entry {{
+    font-size: 16px;
+    font-weight: bold;
+}}
+.notes-search:focus,
+.notes-title-entry:focus {{
+    border-color: {_rgba(accent, 0.65 * opacity)};
+}}
+.notes-row {{
+    background-color: transparent;
+    background-image: none;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    box-shadow: none;
+    text-shadow: none;
+    color: {_rgba(foreground, 0.78 * opacity)};
+    min-height: 0;
+    min-width: 0;
+    margin: 0;
+    padding: 4px 6px;
+}}
+.notes-row:hover {{
+    border-color: {_rgba(foreground, 0.30 * opacity)};
+    background-color: {_rgba(foreground, 0.07 * opacity)};
+}}
+.notes-row.active {{
+    border-color: {_rgba(accent, 0.58 * opacity)};
+    background-color: {_rgba(accent, 0.15 * opacity)};
+}}
+.notes-row-title {{
+    color: {_rgba(foreground, 0.82 * opacity)};
+    font-size: 12px;
+}}
+.notes-row.active .notes-row-title {{
+    color: {_rgba(accent, 0.98 * opacity)};
+    font-weight: bold;
+}}
+.notes-list-scroll,
+.notes-list-scroll viewport,
+.notes-body-scroll,
+.notes-body-scroll viewport {{
+    background-color: transparent;
+    border: none;
+}}
+.notes-textview {{
+    background-color: transparent;
+    color: {_rgba(foreground, 0.90 * opacity)};
+    caret-color: {_rgba(accent, 0.95 * opacity)};
+    font-size: 13px;
+}}
+.notes-textview text {{
+    background-color: transparent;
+    color: {_rgba(foreground, 0.90 * opacity)};
+}}
+.notes-textview text selection {{
+    background-color: {_rgba(accent, 0.34 * opacity)};
+    color: {_rgba(foreground, 0.98 * opacity)};
 }}
 .state-btn {{
     background-color: transparent;
@@ -3674,6 +3929,14 @@ window, window.background {{
 .cal-day-today {{
     background-color: {_rgba(accent, 0.88 * opacity)};
     color: {_rgba(background, 0.98 * opacity)};
+    font-weight: bold;
+}}
+.cal-day-high-a {{
+    box-shadow: inset 0 0 0 1px {_rgba(color1, 0.96 * opacity)};
+    font-weight: bold;
+}}
+.cal-day-high-b {{
+    box-shadow: inset 0 0 0 1px {_rgba(color3, 0.96 * opacity)};
     font-weight: bold;
 }}
 .app-btn {{
@@ -3831,6 +4094,10 @@ WIDGET_FONT_BASE_SIZES = {
     "pomodoro-phase": 12.0,
     "mixer-label": 12.0,
     "mixer-value": 14.0,
+    "notes-search": 11.0,
+    "notes-title-entry": 16.0,
+    "notes-row-title": 12.0,
+    "notes-textview": 13.0,
 }
 WIDGET_ACCENT_TEXT_CLASSES = (
     "title",
@@ -4115,44 +4382,6 @@ def create_top_center_window(
     GtkLayerShell.set_anchor(window, GtkLayerShell.Edge.TOP, True)
     GtkLayerShell.set_anchor(window, GtkLayerShell.Edge.LEFT, True)
     GtkLayerShell.set_margin(window, GtkLayerShell.Edge.TOP, top_margin)
-    geometry = monitor.get_geometry()
-    left_margin = max(0, int((geometry.width - width) / 2.0))
-    GtkLayerShell.set_margin(
-        window, GtkLayerShell.Edge.LEFT, left_margin
-    )
-    window.set_size_request(width, -1)
-    return window
-
-
-def create_bottom_center_window(
-    monitor,
-    namespace: str,
-    width: int,
-    bottom_margin: int,
-) -> Gtk.Window:
-    window = Gtk.Window()
-    window.set_decorated(False)
-    window.set_resizable(False)
-    window.set_skip_taskbar_hint(True)
-    window.set_skip_pager_hint(True)
-    window.set_accept_focus(False)
-    window.set_focus_on_map(False)
-    window.set_app_paintable(True)
-
-    screen = window.get_screen()
-    visual = screen.get_rgba_visual()
-    if visual is not None:
-        window.set_visual(visual)
-
-    GtkLayerShell.init_for_window(window)
-    GtkLayerShell.set_monitor(window, monitor)
-    GtkLayerShell.set_namespace(window, namespace)
-    GtkLayerShell.set_layer(window, GtkLayerShell.Layer.TOP)
-    GtkLayerShell.set_keyboard_mode(window, GtkLayerShell.KeyboardMode.NONE)
-    GtkLayerShell.set_exclusive_zone(window, -1)
-    GtkLayerShell.set_anchor(window, GtkLayerShell.Edge.BOTTOM, True)
-    GtkLayerShell.set_anchor(window, GtkLayerShell.Edge.LEFT, True)
-    GtkLayerShell.set_margin(window, GtkLayerShell.Edge.BOTTOM, bottom_margin)
     geometry = monitor.get_geometry()
     left_margin = max(0, int((geometry.width - width) / 2.0))
     GtkLayerShell.set_margin(
@@ -5289,6 +5518,20 @@ class CalendarCard(CardCustomizationMixin):
         )
         for child in self.day_grid.get_children():
             self.day_grid.remove(child)
+        high_priority_dates = {}
+        for item in getattr(self.app, "todos", []):
+            if item.get("done") or item.get("priority") != "high":
+                continue
+            due_text = str(item.get("due") or "").strip()
+            if not due_text:
+                continue
+            try:
+                due_date = datetime.date.fromisoformat(due_text)
+            except ValueError:
+                continue
+            high_priority_dates.setdefault(due_date, []).append(
+                str(item.get("text") or "Task")
+            )
         first = datetime.date(self.view_year, self.view_month, 1)
         start = first - datetime.timedelta(days=first.weekday())
         for index in range(42):
@@ -5316,6 +5559,17 @@ class CalendarCard(CardCustomizationMixin):
                 context.add_class("cal-weekend")
             if day == self.today:
                 context.add_class("cal-day-today")
+            if day in high_priority_dates:
+                context.add_class(
+                    "cal-day-high-a"
+                    if day.toordinal() % 2 == 0
+                    else "cal-day-high-b"
+                )
+                titles = high_priority_dates[day]
+                tooltip = "High priority due: " + " · ".join(titles[:3])
+                if len(titles) > 3:
+                    tooltip += f" · +{len(titles) - 3} more"
+                label.set_tooltip_text(tooltip)
             self.day_grid.attach(
                 label, index % 7, index // 7, 1, 1
             )
@@ -5845,7 +6099,7 @@ class TodoCard(CardCustomizationMixin):
         self.scroll.add(self.rows_box)
         main_box.pack_start(self.scroll, False, False, 0)
 
-        self.setup_card_shell("todo", main_box, 460)
+        self.setup_card_shell("todo", main_box, 520)
         self.render()
 
     def apply_widget_options(self, _width, scale):
@@ -5914,6 +6168,44 @@ class TodoCard(CardCustomizationMixin):
                 entry.connect(
                     "activate", self._on_todo_entry_activate, todo_id
                 )
+                priority = str(item.get("priority") or "none")
+                if priority not in TODO_PRIORITY_VALUES:
+                    priority = "none"
+                priority_button = Gtk.Button(
+                    label=TODO_PRIORITY_LABELS.get(priority, "NONE")
+                )
+                priority_button.set_relief(Gtk.ReliefStyle.NONE)
+                priority_button.set_can_focus(False)
+                priority_button.set_focus_on_click(False)
+                priority_button.set_tooltip_text(
+                    "Cycle task priority (" + priority + ")"
+                )
+                priority_button.get_style_context().add_class("range-btn")
+                priority_button.get_style_context().add_class(
+                    f"todo-priority-{priority}"
+                )
+                priority_button.connect(
+                    "clicked", self._on_todo_priority_clicked, todo_id
+                )
+                due_entry = Gtk.Entry()
+                due_entry.set_text(str(item.get("due") or ""))
+                due_entry.set_placeholder_text("Due date")
+                due_entry.set_max_length(10)
+                due_entry.set_width_chars(10)
+                due_entry.set_tooltip_text("Due date (YYYY-MM-DD)")
+                due_entry.get_style_context().add_class("todo-entry")
+                due_entry.get_style_context().add_class("todo-date-entry")
+                due_entry.connect(
+                    "activate", self._on_todo_due_activate, todo_id
+                )
+                due_entry.connect(
+                    "key-press-event",
+                    self._on_todo_due_key_press,
+                    todo_id,
+                )
+                due_entry.connect(
+                    "focus-out-event", self._on_todo_due_focus_out, todo_id
+                )
                 delete = Gtk.Button()
                 delete.set_relief(Gtk.ReliefStyle.NONE)
                 delete.set_can_focus(False)
@@ -5931,6 +6223,8 @@ class TodoCard(CardCustomizationMixin):
                 )
                 row.pack_start(check, False, False, 0)
                 row.pack_start(entry, True, True, 0)
+                row.pack_start(priority_button, False, False, 0)
+                row.pack_start(due_entry, False, False, 0)
                 row.pack_end(delete, False, False, 0)
                 self.rows_box.pack_start(row, False, False, 0)
             if visible_todos:
@@ -5991,10 +6285,833 @@ class TodoCard(CardCustomizationMixin):
             return
         self._normalize_todo_entry(entry, todo_id)
 
+    def _on_todo_priority_clicked(self, _button, todo_id):
+        if self._rendering:
+            return
+        item = self.app.get_todo(todo_id)
+        if item is None:
+            return
+        current = str(item.get("priority") or "none")
+        if current not in TODO_PRIORITY_CYCLE:
+            current = "none"
+        index = TODO_PRIORITY_CYCLE.index(current)
+        next_priority = TODO_PRIORITY_CYCLE[
+            (index + 1) % len(TODO_PRIORITY_CYCLE)
+        ]
+        self.app.set_todo_priority(todo_id, next_priority)
+
+    def _apply_todo_due(self, entry, todo_id):
+        if self._rendering:
+            return
+        item = self.app.get_todo(todo_id)
+        if item is None:
+            return
+        normalized = _normalize_due_date(entry.get_text())
+        context = entry.get_style_context()
+        if normalized is None:
+            context.add_class("invalid")
+            entry.set_text(str(item.get("due") or ""))
+            return
+        context.remove_class("invalid")
+        if entry.get_text() != normalized:
+            entry.set_text(normalized)
+        if normalized != str(item.get("due") or ""):
+            self.app.set_todo_due(todo_id, normalized)
+
+    def _on_todo_due_activate(self, entry, todo_id):
+        self._apply_todo_due(entry, todo_id)
+
+    def _on_todo_due_key_press(self, entry, event, todo_id):
+        if event.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            self._apply_todo_due(entry, todo_id)
+            return True
+        return False
+
+    def _on_todo_due_focus_out(self, entry, _event, todo_id):
+        self._apply_todo_due(entry, todo_id)
+        return False
+
     def _on_todo_delete_clicked(self, _button, todo_id):
         self.app.delete_todo(todo_id)
 
     def destroy(self):
+        self.window.destroy()
+
+
+class NotesCard(CardCustomizationMixin):
+    def __init__(self, app, monitor):
+        self.app = app
+        self.monitor = monitor
+        self.selected_id = None
+        self.search_text = ""
+        self._rendering = False
+        self._dirty = False
+        self._save_timer_id = None
+        self._graph_layout = {}
+        self._graph_signature = None
+        self._graph_nodes = {}
+        self._graph_edges = []
+        self._graph_hit_nodes = []
+        self._rows_by_id = {}
+        self.window = create_layer_window(
+            monitor, "omarchy-notes-widget", 600, {}, {}
+        )
+        GtkLayerShell.set_keyboard_mode(
+            self.window, GtkLayerShell.KeyboardMode.ON_DEMAND
+        )
+        self.window.set_accept_focus(True)
+
+        main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        main_box.get_style_context().add_class("card")
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.header = header
+        title = make_label("NOTES", "title")
+        title.set_hexpand(True)
+        header.pack_start(title, True, True, 0)
+        header.pack_end(
+            make_update_button(
+                lambda: self.app.refresh_widget("notes"),
+                "Reload notes",
+            ),
+            False,
+            False,
+            0,
+        )
+        header.pack_end(
+            make_gear_button(
+                self._on_card_settings_clicked,
+                "Notes settings",
+            ),
+            False,
+            False,
+            0,
+        )
+        main_box.pack_start(header, False, False, 0)
+
+        self.graph_section = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, spacing=0
+        )
+        self.graph = Gtk.DrawingArea()
+        self.graph.set_size_request(552, 150)
+        self.graph.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        self.graph.connect("draw", self._on_graph_draw)
+        self.graph.connect("button-press-event", self._on_graph_click)
+        self.graph_section.pack_start(self.graph, False, False, 0)
+        main_box.pack_start(self.graph_section, False, False, 0)
+
+        content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.sidebar = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, spacing=4
+        )
+        self.sidebar.set_size_request(170, -1)
+        self.sidebar.get_style_context().add_class("notes-sidebar")
+        search_row = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL, spacing=4
+        )
+        self.search_entry = Gtk.Entry()
+        self.search_entry.set_placeholder_text("Search notes")
+        self.search_entry.set_max_length(60)
+        self.search_entry.set_hexpand(True)
+        self.search_entry.get_style_context().add_class("notes-search")
+        self.search_entry.connect("changed", self._on_search_changed)
+        new_button = Gtk.Button(label="+")
+        new_button.set_relief(Gtk.ReliefStyle.NONE)
+        new_button.set_can_focus(False)
+        new_button.set_focus_on_click(False)
+        new_button.set_tooltip_text("New note")
+        new_button.set_size_request(28, -1)
+        new_button.get_style_context().add_class("range-btn")
+        new_button.connect("clicked", self._on_new_note_clicked)
+        search_row.pack_start(self.search_entry, True, True, 0)
+        search_row.pack_start(new_button, False, False, 0)
+        self.sidebar.pack_start(search_row, False, False, 0)
+
+        self.list_scroll = Gtk.ScrolledWindow()
+        self.list_scroll.set_policy(
+            Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC
+        )
+        self.list_scroll.set_max_content_height(210)
+        self.list_scroll.set_propagate_natural_height(True)
+        self.list_scroll.get_style_context().add_class(
+            "notes-list-scroll"
+        )
+        self.list_box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, spacing=3
+        )
+        self.list_scroll.add(self.list_box)
+        self.sidebar.pack_start(self.list_scroll, False, False, 0)
+        content.pack_start(self.sidebar, False, False, 0)
+
+        editor = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        editor.set_hexpand(True)
+        editor_header = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL, spacing=4
+        )
+        self.title_entry = Gtk.Entry()
+        self.title_entry.set_placeholder_text("Note title")
+        self.title_entry.set_max_length(200)
+        self.title_entry.set_hexpand(True)
+        self.title_entry.get_style_context().add_class(
+            "notes-title-entry"
+        )
+        self.title_entry.connect("changed", self._on_title_changed)
+        self.title_entry.connect(
+            "focus-out-event", self._on_title_focus_out
+        )
+        self.delete_button = Gtk.Button(label="Delete")
+        self.delete_button.set_relief(Gtk.ReliefStyle.NONE)
+        self.delete_button.set_can_focus(False)
+        self.delete_button.set_focus_on_click(False)
+        self.delete_button.set_tooltip_text("Delete note")
+        self.delete_button.get_style_context().add_class("range-btn")
+        self.delete_button.connect(
+            "clicked", self._on_delete_note_clicked
+        )
+        editor_header.pack_start(self.title_entry, True, True, 0)
+        editor_header.pack_end(
+            self.delete_button, False, False, 0
+        )
+        editor.pack_start(editor_header, False, False, 0)
+
+        self.body_scroll = Gtk.ScrolledWindow()
+        self.body_scroll.set_policy(
+            Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC
+        )
+        self.body_scroll.set_min_content_height(190)
+        self.body_scroll.get_style_context().add_class(
+            "notes-body-scroll"
+        )
+        self.body_view = Gtk.TextView()
+        self.body_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        self.body_view.set_left_margin(5)
+        self.body_view.set_right_margin(5)
+        self.body_view.set_top_margin(5)
+        self.body_view.set_bottom_margin(5)
+        self.body_view.set_pixels_below_lines(2)
+        self.body_view.get_style_context().add_class(
+            "notes-textview"
+        )
+        self.body_buffer = self.body_view.get_buffer()
+        self.body_buffer.connect("changed", self._on_body_changed)
+        self.body_scroll.add(self.body_view)
+        editor.pack_start(self.body_scroll, False, False, 0)
+        content.pack_start(editor, True, True, 0)
+        main_box.pack_start(content, False, False, 0)
+
+        self.footer = make_label("Local notebook", "footer")
+        main_box.pack_start(self.footer, False, False, 0)
+
+        self.setup_card_shell("notes", main_box, 600)
+        self.render()
+
+    def apply_widget_options(self, width, scale):
+        self.graph_section.set_visible(
+            bool(self.app.config.get("notes_show_graph", True))
+        )
+        self.sidebar.set_visible(
+            bool(self.app.config.get("notes_show_sidebar", True))
+        )
+        try:
+            graph_height = float(
+                self.app.config.get("notes_graph_height", 150)
+            )
+        except (TypeError, ValueError):
+            graph_height = 150.0
+        graph_height = max(80.0, min(260.0, graph_height))
+        graph_width = max(160, int(round(width - 48.0 * scale)))
+        self.graph.set_size_request(
+            graph_width, max(80, int(round(graph_height * scale)))
+        )
+        self.body_scroll.set_min_content_height(
+            max(120, int(round(190.0 * scale)))
+        )
+        self.list_scroll.set_max_content_height(
+            max(80, int(round(210.0 * scale)))
+        )
+        self._update_graph()
+        self.window.queue_resize()
+
+    def _selected_note(self):
+        if self.selected_id is None:
+            return None
+        return self.app.get_note(self.selected_id)
+
+    def _focus_title(self):
+        if self.title_entry.get_sensitive():
+            self.title_entry.grab_focus()
+            self.title_entry.select_region(
+                0, len(self.title_entry.get_text())
+            )
+        return False
+
+    def _focus_body(self):
+        if self.body_view.get_sensitive():
+            self.body_view.grab_focus()
+        return False
+
+    def _clear_list(self):
+        for child in list(self.list_box.get_children()):
+            child.destroy()
+        self._rows_by_id = {}
+
+    def _render_all(self):
+        self._rendering = True
+        try:
+            notes = self.app.notes
+            if self.selected_id is None or not any(
+                int(note.get("id", 0)) == int(self.selected_id)
+                for note in notes
+            ):
+                self.selected_id = (
+                    int(notes[0]["id"]) if notes else None
+                )
+            self._render_sidebar()
+            self._render_editor()
+            self._update_graph()
+        finally:
+            self._rendering = False
+
+    def render(self):
+        self._render_all()
+
+    def _render_sidebar(self):
+        self._clear_list()
+        notes = self.app.notes
+        query = self.search_text
+        visible = []
+        for note in notes:
+            title = str(note.get("title") or "Untitled")
+            body = str(note.get("body") or "")
+            if query and (
+                query not in title.casefold()
+                and query not in body.casefold()
+            ):
+                continue
+            visible.append(note)
+        visible.sort(key=lambda item: str(item.get("title") or "").casefold())
+        if not visible:
+            empty_text = (
+                "No matching notes" if query else "No notes yet"
+            )
+            self.list_box.pack_start(
+                make_label(empty_text, "footer"), False, False, 0
+            )
+        else:
+            for note in visible:
+                note_id = int(note["id"])
+                button = Gtk.Button()
+                button.set_relief(Gtk.ReliefStyle.NONE)
+                button.set_can_focus(False)
+                button.set_focus_on_click(False)
+                button.get_style_context().add_class("notes-row")
+                if note_id == self.selected_id:
+                    button.get_style_context().add_class("active")
+                title_label = make_label(
+                    str(note.get("title") or "Untitled"),
+                    "notes-row-title",
+                )
+                title_label.set_ellipsize(Pango.EllipsizeMode.END)
+                title_label.set_max_width_chars(22)
+                button.add(title_label)
+                link_count = len(
+                    _extract_note_links(str(note.get("body") or ""))
+                )
+                button.set_tooltip_text(
+                    f"{link_count} links · Updated "
+                    + time.strftime(
+                        "%H:%M",
+                        time.localtime(
+                            float(note.get("updated") or 0.0)
+                        ),
+                    )
+                )
+                button.connect(
+                    "clicked", self._on_note_row_clicked, note_id
+                )
+                self.list_box.pack_start(button, False, False, 0)
+                self._rows_by_id[note_id] = title_label
+        self.list_box.show_all()
+        if self.list_scroll.get_visible():
+            self.list_scroll.queue_resize()
+
+    def _render_editor(self):
+        self._rendering = True
+        try:
+            note = self._selected_note()
+            if note is None:
+                self.title_entry.set_sensitive(False)
+                self.body_view.set_sensitive(False)
+                self.delete_button.set_sensitive(False)
+                self.title_entry.set_text("")
+                self.body_buffer.set_text("")
+                return
+            self.title_entry.set_sensitive(True)
+            self.body_view.set_sensitive(True)
+            self.delete_button.set_sensitive(True)
+            self.title_entry.set_text(str(note.get("title") or "Untitled"))
+            self.body_buffer.set_text(str(note.get("body") or ""))
+        finally:
+            self._rendering = False
+
+    def _on_search_changed(self, entry):
+        if self._rendering:
+            return
+        self.search_text = entry.get_text().strip().casefold()
+        self._render_sidebar()
+
+    def _on_note_row_clicked(self, _button, note_id):
+        if self._rendering:
+            return
+        self.selected_id = int(note_id)
+        self._render_all()
+
+    def _on_new_note_clicked(self, _button):
+        if self._dirty:
+            self._flush_save()
+        new_id = self.app.add_note()
+        self.search_text = ""
+        self.search_entry.set_text("")
+        self.selected_id = new_id
+        self._render_all()
+        GLib.timeout_add(140, self._focus_title)
+
+    def _on_delete_note_clicked(self, _button):
+        if self.selected_id is None:
+            return
+        if self._dirty:
+            self._flush_save()
+        notes = sorted(
+            self.app.notes,
+            key=lambda item: str(item.get("title") or "").casefold(),
+        )
+        ids = [int(note["id"]) for note in notes]
+        current = int(self.selected_id)
+        next_id = None
+        if current in ids:
+            index = ids.index(current)
+            if index + 1 < len(ids):
+                next_id = ids[index + 1]
+            elif index > 0:
+                next_id = ids[index - 1]
+        self.app.delete_note(current)
+        self.selected_id = next_id
+        self._render_all()
+
+    def _update_row_title(self, note_id):
+        label = self._rows_by_id.get(int(note_id))
+        if label is None:
+            return
+        note = self.app.get_note(note_id)
+        if note is not None:
+            label.set_text(str(note.get("title") or "Untitled"))
+
+    def _on_title_changed(self, entry):
+        if self._rendering:
+            return
+        note = self._selected_note()
+        if note is None:
+            return
+        title = entry.get_text().strip()
+        if not title:
+            return
+        if self.app.update_note(note["id"], title=title, persist=False):
+            self._dirty = True
+            self._schedule_save()
+            self._update_row_title(note["id"])
+            self._update_graph()
+
+    def _on_title_focus_out(self, entry, _event):
+        if self._rendering:
+            return False
+        note = self._selected_note()
+        if note is not None and not entry.get_text().strip():
+            entry.set_text("Untitled")
+        return False
+
+    def _on_body_changed(self, buffer):
+        if self._rendering:
+            return
+        note = self._selected_note()
+        if note is None:
+            return
+        body = buffer.get_text(
+            buffer.get_start_iter(), buffer.get_end_iter(), True
+        )
+        if self.app.update_note(note["id"], body=body, persist=False):
+            self._dirty = True
+            self._schedule_save()
+            self._update_graph()
+
+    def _schedule_save(self):
+        if self._save_timer_id is not None:
+            try:
+                GLib.source_remove(self._save_timer_id)
+            except Exception:
+                pass
+        self._save_timer_id = GLib.timeout_add(450, self._flush_save)
+
+    def _flush_save(self):
+        self._save_timer_id = None
+        if self._dirty:
+            self._dirty = False
+            self.app.save_notes_now()
+        return False
+
+    def _update_graph(self):
+        notes = self.app.notes
+        show_unresolved = bool(
+            self.app.config.get("notes_show_unresolved", True)
+        )
+        note_by_title = {}
+        for note in notes:
+            title = str(note.get("title") or "Untitled").strip().casefold()
+            note_by_title.setdefault(title, f"note:{int(note['id'])}")
+        nodes = {}
+        edges = set()
+        unresolved = set()
+        for note in notes:
+            key = f"note:{int(note['id'])}"
+            nodes[key] = {
+                "label": str(note.get("title") or "Untitled"),
+                "ghost": False,
+                "note_id": int(note["id"]),
+            }
+            for target in _extract_note_links(str(note.get("body") or "")):
+                target_key = note_by_title.get(target.casefold())
+                if target_key:
+                    if target_key != key:
+                        edges.add((key, target_key))
+                else:
+                    unresolved.add(target.casefold())
+                    if show_unresolved:
+                        ghost_key = "ghost:" + target.casefold()
+                        nodes.setdefault(
+                            ghost_key,
+                            {
+                                "label": target,
+                                "ghost": True,
+                                "note_id": None,
+                            },
+                        )
+                        edges.add((key, ghost_key))
+        edge_list = sorted(edges)
+        signature = (
+            tuple(sorted(nodes)),
+            tuple(edge_list),
+        )
+        if signature != self._graph_signature:
+            self._graph_signature = signature
+            self._graph_layout = self._compute_graph_layout(
+                nodes, edge_list
+            )
+        self._graph_nodes = nodes
+        self._graph_edges = edge_list
+        backlink_count = 0
+        if self.selected_id is not None:
+            selected_key = f"note:{int(self.selected_id)}"
+            backlink_count = sum(
+                1
+                for source, target in edge_list
+                if target == selected_key
+                and not source.startswith("ghost:")
+            )
+        if notes:
+            parts = [
+                f"{len(notes)} notes",
+                f"{len(edge_list)} links",
+            ]
+            if self.selected_id is not None:
+                parts.append(f"{backlink_count} backlinks")
+            if unresolved:
+                parts.append(f"{len(unresolved)} unresolved")
+            self.footer.set_text(" · ".join(parts))
+        else:
+            self.footer.set_text("Local notebook · add a note to begin")
+        if hasattr(self, "graph"):
+            self.graph.queue_draw()
+
+    def _compute_graph_layout(self, nodes, edges):
+        keys = list(nodes)
+        if not keys:
+            return {}
+        old = self._graph_layout
+        positions = {}
+        for index, key in enumerate(keys):
+            if key in old:
+                positions[key] = [old[key][0], old[key][1]]
+            else:
+                angle = math.tau * index / max(1, len(keys))
+                positions[key] = [
+                    0.5 + 0.28 * math.cos(angle),
+                    0.5 + 0.28 * math.sin(angle),
+                ]
+        if len(keys) == 1:
+            return {keys[0]: (0.5, 0.5)}
+        k = math.sqrt(1.0 / len(keys))
+        iterations = 90
+        for step in range(iterations):
+            displacement = {key: [0.0, 0.0] for key in keys}
+            for index_a in range(len(keys)):
+                key_a = keys[index_a]
+                xa, ya = positions[key_a]
+                for index_b in range(index_a + 1, len(keys)):
+                    key_b = keys[index_b]
+                    xb, yb = positions[key_b]
+                    dx = xa - xb
+                    dy = ya - yb
+                    distance = math.hypot(dx, dy)
+                    if distance < 0.001:
+                        dx = 0.001 * (index_a - index_b + 1)
+                        dy = 0.001
+                        distance = math.hypot(dx, dy)
+                    force = (k * k) / distance
+                    ux = dx / distance
+                    uy = dy / distance
+                    displacement[key_a][0] += ux * force
+                    displacement[key_a][1] += uy * force
+                    displacement[key_b][0] -= ux * force
+                    displacement[key_b][1] -= uy * force
+            for source, target in edges:
+                if source not in positions or target not in positions:
+                    continue
+                dx = positions[source][0] - positions[target][0]
+                dy = positions[source][1] - positions[target][1]
+                distance = max(0.001, math.hypot(dx, dy))
+                force = (distance * distance) / k
+                ux = dx / distance
+                uy = dy / distance
+                displacement[source][0] -= ux * force
+                displacement[source][1] -= uy * force
+                displacement[target][0] += ux * force
+                displacement[target][1] += uy * force
+            temperature = max(
+                0.005,
+                0.09 * (1.0 - step / max(1, iterations - 1)),
+            )
+            for key in keys:
+                displacement[key][0] += (
+                    0.5 - positions[key][0]
+                ) * 0.018
+                displacement[key][1] += (
+                    0.5 - positions[key][1]
+                ) * 0.018
+                dx, dy = displacement[key]
+                length = math.hypot(dx, dy)
+                if length > 0.0:
+                    step_length = min(length, temperature)
+                    positions[key][0] += dx / length * step_length
+                    positions[key][1] += dy / length * step_length
+                positions[key][0] = min(
+                    0.94, max(0.06, positions[key][0])
+                )
+                positions[key][1] = min(
+                    0.94, max(0.06, positions[key][1])
+                )
+        return {key: (values[0], values[1]) for key, values in positions.items()}
+
+    def _on_graph_draw(self, widget, cr):
+        width = widget.get_allocated_width()
+        height = widget.get_allocated_height()
+        if width <= 4 or height <= 4:
+            return False
+        colors = self.app.colors or {}
+        foreground = colors.get("foreground", "#d4be98")
+        background = colors.get("background", "#282828")
+        accent = resolve_widget_accent(colors, self.app.config, "notes")
+        fr, fg, fb = _hex_to_rgb(foreground)
+        br, bg, bb = _hex_to_rgb(background)
+        ar, ag, ab = _hex_to_rgb(accent)
+        opacity = self.app.opacity
+        scale = self._widget_map_value("widget_scale", 1.0)
+        radius = 10.0
+        cr.new_path()
+        cr.arc(radius, radius, radius, math.pi, 1.5 * math.pi)
+        cr.arc(width - radius, radius, radius, 1.5 * math.pi, math.tau)
+        cr.arc(
+            width - radius,
+            height - radius,
+            radius,
+            0.0,
+            0.5 * math.pi,
+        )
+        cr.arc(radius, height - radius, radius, 0.5 * math.pi, math.pi)
+        cr.close_path()
+        cr.set_source_rgba(
+            br / 255.0, bg / 255.0, bb / 255.0, 0.28 * opacity
+        )
+        cr.fill()
+        cr.set_source_rgba(
+            fr / 255.0, fg / 255.0, fb / 255.0, 0.10 * opacity
+        )
+        cr.set_line_width(1.0)
+        cr.stroke()
+        cr.set_source_rgba(
+            fr / 255.0, fg / 255.0, fb / 255.0, 0.05 * opacity
+        )
+        for gx in range(0, int(width) + 1, 24):
+            for gy in range(0, int(height) + 1, 24):
+                cr.arc(gx, gy, 0.6, 0.0, math.tau)
+                cr.fill()
+        if not self._graph_nodes:
+            cr.set_source_rgba(
+                fr / 255.0, fg / 255.0, fb / 255.0, 0.55 * opacity
+            )
+            cr.select_font_face(
+                "JetBrainsMono Nerd Font Mono",
+                cairo.FONT_SLANT_NORMAL,
+                cairo.FONT_WEIGHT_NORMAL,
+            )
+            cr.set_font_size(max(8.0, 10.0 * scale))
+            cr.move_to(14.0, height / 2.0 + 3.0)
+            cr.show_text("No notes yet · create one below")
+            self._graph_hit_nodes = []
+            return False
+        pad_x = 18.0
+        pad_top = 14.0
+        pad_bottom = 26.0
+
+        def node_xy(key):
+            nx, ny = self._graph_layout.get(key, (0.5, 0.5))
+            return (
+                pad_x + nx * (width - 2.0 * pad_x),
+                pad_top + ny * (height - pad_top - pad_bottom),
+            )
+
+        for source, target in self._graph_edges:
+            if source not in self._graph_layout or target not in self._graph_layout:
+                continue
+            x1, y1 = node_xy(source)
+            x2, y2 = node_xy(target)
+            ghost_edge = source.startswith(
+                "ghost:"
+            ) or target.startswith("ghost:")
+            if ghost_edge:
+                cr.set_source_rgba(
+                    fr / 255.0, fg / 255.0, fb / 255.0, 0.28 * opacity
+                )
+                cr.set_dash([3.0, 3.0])
+            else:
+                cr.set_source_rgba(
+                    ar / 255.0, ag / 255.0, ab / 255.0, 0.34 * opacity
+                )
+                cr.set_dash([])
+            cr.set_line_width(1.1)
+            cr.move_to(x1, y1)
+            cr.line_to(x2, y2)
+            cr.stroke()
+        cr.set_dash([])
+        selected_key = (
+            f"note:{int(self.selected_id)}"
+            if self.selected_id is not None
+            else ""
+        )
+        font_size = max(8.0, 9.0 * scale)
+        self._graph_hit_nodes = []
+        for key, node in self._graph_nodes.items():
+            if key not in self._graph_layout:
+                continue
+            x, y = node_xy(key)
+            selected = key == selected_key
+            ghost = bool(node.get("ghost"))
+            node_radius = (
+                max(4.0, (5.2 if selected else 3.7) * scale)
+            )
+            if selected:
+                cr.set_source_rgba(
+                    ar / 255.0, ag / 255.0, ab / 255.0, 0.26 * opacity
+                )
+                cr.arc(
+                    x, y, node_radius + 3.2, 0.0, math.tau
+                )
+                cr.fill()
+            if ghost:
+                cr.set_source_rgba(
+                    fr / 255.0, fg / 255.0, fb / 255.0, 0.62 * opacity
+                )
+                cr.set_line_width(1.4)
+                cr.arc(x, y, node_radius, 0.0, math.tau)
+                cr.stroke()
+            else:
+                cr.set_source_rgba(
+                    ar / 255.0,
+                    ag / 255.0,
+                    ab / 255.0,
+                    (0.96 if selected else 0.80) * opacity,
+                )
+                cr.arc(x, y, node_radius, 0.0, math.tau)
+                cr.fill()
+            label = str(node.get("label") or "Untitled")
+            if len(label) > 24:
+                label = label[:22] + ".."
+            cr.select_font_face(
+                "JetBrainsMono Nerd Font Mono",
+                cairo.FONT_SLANT_NORMAL,
+                cairo.FONT_WEIGHT_NORMAL,
+            )
+            cr.set_font_size(font_size)
+            extents = cr.text_extents(label)
+            if selected:
+                cr.set_source_rgba(
+                    ar / 255.0, ag / 255.0, ab / 255.0, 0.96 * opacity
+                )
+            else:
+                cr.set_source_rgba(
+                    fr / 255.0, fg / 255.0, fb / 255.0, 0.66 * opacity
+                )
+            cr.move_to(
+                x - extents.width / 2.0,
+                y + node_radius + font_size + 2.0,
+            )
+            cr.show_text(label)
+            self._graph_hit_nodes.append(
+                (key, x, y, max(10.0, node_radius + 8.0))
+            )
+        return False
+
+    def _on_graph_click(self, _widget, event):
+        if event.button != 1:
+            return False
+        best = None
+        for key, x, y, radius in self._graph_hit_nodes:
+            distance = math.hypot(event.x - x, event.y - y)
+            if distance <= max(radius, 12.0) and (
+                best is None or distance < best[0]
+            ):
+                best = (distance, key)
+        if best is None:
+            return False
+        key = best[1]
+        if key.startswith("ghost:"):
+            label = str(
+                self._graph_nodes.get(key, {}).get("label") or "Untitled"
+            )
+            if self._dirty:
+                self._flush_save()
+            new_id = self.app.add_note(title=label)
+            self.search_text = ""
+            self.search_entry.set_text("")
+            self.selected_id = new_id
+            self._render_all()
+            GLib.timeout_add(140, self._focus_body)
+        else:
+            try:
+                note_id = int(key.split(":", 1)[1])
+            except (ValueError, IndexError):
+                return False
+            self.selected_id = note_id
+            self._render_all()
+        return True
+
+    def destroy(self):
+        if self._save_timer_id is not None:
+            try:
+                GLib.source_remove(self._save_timer_id)
+            except Exception:
+                pass
+            self._save_timer_id = None
+        if self._dirty:
+            self._dirty = False
+            self.app.save_notes_now()
         self.window.destroy()
 
 
@@ -10071,18 +11188,19 @@ class BubbleField:
                 self.initial_left,
                 (
                     ("weather", 0.0),
-                    ("currency", 394.0),
-                    ("todo", 673.0),
-                    ("pomodoro", 814.0),
+                    ("pomodoro", 394.0),
+                    ("notes", 621.0),
+                    ("todo", 1131.0),
                 ),
             ),
             (
                 self.initial_left + 618.0,
                 (
                     ("status", 0.0),
-                    ("calendar", 294.0),
-                    ("network", 574.0),
-                    ("mixer", 843.0),
+                    ("currency", 294.0),
+                    ("calendar", 573.0),
+                    ("network", 853.0),
+                    ("mixer", 1122.0),
                 ),
             ),
         )
@@ -10622,6 +11740,8 @@ class WidgetsApp:
         self.currency_range = "1m"
         self.todos = read_todos()
         self.todo_refresh_scheduled = False
+        self.notes = read_notes()
+        self.notes_refresh_scheduled = False
         self.records = {}
         self.fields = {}
         self.controls = {}
@@ -10631,6 +11751,8 @@ class WidgetsApp:
         self.animation_timer_id = None
         self.visibility_timer_id = None
         self.config_save_timer_id = None
+        self.control_socket = None
+        self.control_watch_id = None
         self._syncing_options = False
         self.stats = None
         self.last_animation_time = time.monotonic()
@@ -10725,6 +11847,93 @@ class WidgetsApp:
         self.visibility_timer_id = GLib.timeout_add(
             500, self._on_visibility_timer
         )
+        self._start_control_server()
+
+    def _start_control_server(self):
+        try:
+            if CONTROL_SOCKET_PATH.exists():
+                CONTROL_SOCKET_PATH.unlink()
+            sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+            sock.bind(str(CONTROL_SOCKET_PATH))
+            os.chmod(CONTROL_SOCKET_PATH, 0o600)
+            sock.setblocking(False)
+            self.control_socket = sock
+            self.control_watch_id = GLib.io_add_watch(
+                sock.fileno(),
+                GLib.IO_IN,
+                self._on_control_socket,
+            )
+        except Exception:
+            LOGGER.exception("Could not start widget control socket")
+
+    def _on_control_socket(self, _fd, _condition):
+        if self.control_socket is None:
+            return False
+        try:
+            data, _address = self.control_socket.recvfrom(4096)
+        except BlockingIOError:
+            return True
+        except OSError:
+            LOGGER.exception("Could not read widget control command")
+            return True
+        command = data.decode("utf-8", "replace").strip()
+        if command:
+            try:
+                self._handle_control_command(command)
+            except Exception:
+                LOGGER.exception("Widget control command failed: %s", command)
+        return True
+
+    def _handle_control_command(self, command):
+        parts = command.split(None, 1)
+        if not parts:
+            return
+        action = parts[0].lower()
+        argument = parts[1].strip() if len(parts) > 1 else ""
+        if action == "toggle-bubbles":
+            self.set_bubbles_enabled(not self._bubbles_enabled())
+        elif action == "next-preset":
+            self.cycle_widget_state()
+        elif action == "open-options":
+            self.show_control_options(argument or "widgets")
+        elif action == "restore-preset" and argument:
+            self.restore_widget_state(argument)
+        else:
+            LOGGER.warning("Unknown widget control command: %s", command)
+
+    def cycle_widget_state(self):
+        states = read_saved_states()
+        if not states:
+            return False
+        names = sorted(states)
+        current = str(self.config.get("active_preset") or "")
+        if current in names:
+            index = (names.index(current) + 1) % len(names)
+        else:
+            index = 0
+        self.restore_widget_state(names[index])
+        return True
+
+    def show_control_options(self, tab_key="widgets"):
+        if not self.controls:
+            return False
+        control = next(iter(self.controls.values()))
+        self._close_matrix_menus()
+        self._close_clock_menus()
+        self._close_widget_custom_panels()
+        panel = control.get("options_window")
+        if panel is None:
+            panel = self._create_options_window(control)
+            control["options_window"] = panel
+        self._clear_pending_delete(control)
+        self._sync_option_widgets()
+        panel.show_all()
+        self._refresh_presets_list(control)
+        if tab_key not in control.get("tab_buttons", {}):
+            tab_key = "widgets"
+        self._select_options_tab(control, tab_key)
+        self._update_gear_state(control)
+        return True
 
     def _on_monitor_added(self, _display, monitor):
         try:
@@ -10775,6 +11984,7 @@ class WidgetsApp:
         media = MediaCard(self, monitor)
         pomodoro = PomodoroCard(self, monitor)
         mixer = MixerCard(self, monitor)
+        notes = NotesCard(self, monitor)
         self.records[key] = {
             "weather": weather,
             "status": status,
@@ -10792,6 +12002,7 @@ class WidgetsApp:
             "media": media,
             "pomodoro": pomodoro,
             "mixer": mixer,
+            "notes": notes,
         }
         weather.update(self.weather.entries)
         if self.stats is not None:
@@ -10820,6 +12031,7 @@ class WidgetsApp:
             ("media", media),
             ("pomodoro", pomodoro),
             ("mixer", mixer),
+            ("notes", notes),
         ):
             bubble = field.add_bubble(card_key, card)
             attach_bubble_drag(card, field, bubble)
@@ -10874,8 +12086,17 @@ class WidgetsApp:
             if panel is not None and panel.get_visible():
                 panel.hide()
                 self._update_gear_state(control)
+        show_window = bool(visible)
+        if (
+            self.config.get(
+                "widget_controls_position",
+                CONTROL_BAR_POSITION_DEFAULT,
+            )
+            == "waybar"
+        ):
+            show_window = False
         try:
-            if visible:
+            if show_window:
                 if not window.get_visible():
                     window.show_all()
             elif window.get_visible():
@@ -11092,6 +12313,8 @@ class WidgetsApp:
                 card = record.get("mixer")
                 if card is not None:
                     card.request_refresh()
+        elif key == "notes":
+            self.reload_notes()
         else:
             return
         LOGGER.info("Requested update for %s widget", key)
@@ -11110,7 +12333,13 @@ class WidgetsApp:
             (int(item.get("id", 0)) for item in self.todos), default=0
         ) + 1
         self.todos.append(
-            {"id": next_id, "text": text[:200], "done": False}
+            {
+                "id": next_id,
+                "text": text[:200],
+                "done": False,
+                "priority": "none",
+                "due": "",
+            }
         )
         self._todos_changed()
         return True
@@ -11126,6 +12355,31 @@ class WidgetsApp:
             return False
         item["text"] = text[:200]
         write_todos(self.todos)
+        return True
+
+    def set_todo_priority(self, todo_id, priority):
+        if priority not in TODO_PRIORITY_VALUES:
+            return False
+        item = self.get_todo(todo_id)
+        if item is None:
+            return False
+        if item.get("priority", "none") == priority:
+            return False
+        item["priority"] = priority
+        self._todos_changed()
+        return True
+
+    def set_todo_due(self, todo_id, due_value):
+        normalized = _normalize_due_date(due_value)
+        if normalized is None:
+            return False
+        item = self.get_todo(todo_id)
+        if item is None:
+            return False
+        if item.get("due", "") == normalized:
+            return False
+        item["due"] = normalized
+        self._todos_changed()
         return True
 
     def set_todo_done(self, todo_id, done):
@@ -11171,11 +12425,115 @@ class WidgetsApp:
             card = record.get("todo")
             if card is not None:
                 card.render()
+            calendar_card = record.get("calendar")
+            if calendar_card is not None:
+                calendar_card.refresh_calendar()
 
     def reload_todos(self):
         self.todos = read_todos()
         self._refresh_todo_cards()
         LOGGER.info("Reloaded to do list")
+
+    def get_note(self, note_id):
+        for note in self.notes:
+            if int(note.get("id", 0)) == int(note_id):
+                return note
+        return None
+
+    def add_note(self, title="Untitled", body=""):
+        next_id = max(
+            (int(note.get("id", 0)) for note in self.notes), default=0
+        ) + 1
+        now = time.time()
+        title_text = str(title or "").strip() or "Untitled"
+        if title_text == "Untitled":
+            existing = {
+                str(item.get("title") or "").casefold()
+                for item in self.notes
+            }
+            candidate = "Untitled"
+            index = 2
+            while candidate.casefold() in existing:
+                candidate = f"Untitled {index}"
+                index += 1
+            title_text = candidate
+        note = {
+            "id": next_id,
+            "title": title_text[:200],
+            "body": str(body or "")[:20000],
+            "created": now,
+            "updated": now,
+        }
+        self.notes.append(note)
+        self._notes_changed()
+        return next_id
+
+    def update_note(
+        self, note_id, title=None, body=None, persist=False
+    ):
+        note = self.get_note(note_id)
+        if note is None:
+            return False
+        changed = False
+        if title is not None:
+            title_text = str(title).strip()[:200] or "Untitled"
+            if note.get("title") != title_text:
+                note["title"] = title_text
+                changed = True
+        if body is not None:
+            body_text = str(body)[:20000]
+            if note.get("body") != body_text:
+                note["body"] = body_text
+                changed = True
+        if changed:
+            note["updated"] = time.time()
+            if persist:
+                self._notes_changed()
+        return changed
+
+    def delete_note(self, note_id):
+        original = len(self.notes)
+        self.notes = [
+            note
+            for note in self.notes
+            if int(note.get("id", 0)) != int(note_id)
+        ]
+        if len(self.notes) == original:
+            return False
+        self._notes_changed()
+        return True
+
+    def save_notes_now(self):
+        if write_notes(self.notes):
+            LOGGER.info("Saved notes")
+            return True
+        return False
+
+    def _notes_changed(self):
+        write_notes(self.notes)
+        self._schedule_notes_refresh()
+
+    def _schedule_notes_refresh(self):
+        if self.notes_refresh_scheduled:
+            return
+        self.notes_refresh_scheduled = True
+        GLib.idle_add(self._run_notes_refresh)
+
+    def _run_notes_refresh(self):
+        self.notes_refresh_scheduled = False
+        self._refresh_note_cards()
+        return False
+
+    def _refresh_note_cards(self):
+        for record in self.records.values():
+            card = record.get("notes")
+            if card is not None:
+                card.render()
+
+    def reload_notes(self):
+        self.notes = read_notes()
+        self._refresh_note_cards()
+        LOGGER.info("Reloaded notes")
 
     def refresh_bubble_geometry(self):
         for field in self.fields.values():
@@ -11513,6 +12871,9 @@ class WidgetsApp:
         for control in self.controls.values():
             if control.get("pending_delete") == name:
                 control["pending_delete"] = None
+        if self.config.get("active_preset") == name:
+            self.config["active_preset"] = ""
+            self._schedule_save_config()
         self._refresh_state_bubbles()
         self._update_state_labels(f"Deleted preset: {name}")
         LOGGER.info("Deleted widget state %s", name)
@@ -11531,11 +12892,94 @@ class WidgetsApp:
             width = 210
         control["width"] = width
         window.set_size_request(width, -1)
-        geometry = monitor.get_geometry()
-        left_margin = max(0, int((geometry.width - width) / 2.0))
-        GtkLayerShell.set_margin(
-            window, GtkLayerShell.Edge.LEFT, left_margin
+        self._position_control_window(control)
+
+    def _position_control_window(self, control):
+        window = control.get("window")
+        monitor = control.get("monitor")
+        if window is None or monitor is None:
+            return
+        mode = str(
+            self.config.get(
+                "widget_controls_position",
+                CONTROL_BAR_POSITION_DEFAULT,
+            )
         )
+        if mode not in CONTROL_BAR_POSITION_VALUES:
+            mode = CONTROL_BAR_POSITION_DEFAULT
+        for edge in (
+            GtkLayerShell.Edge.TOP,
+            GtkLayerShell.Edge.BOTTOM,
+            GtkLayerShell.Edge.LEFT,
+            GtkLayerShell.Edge.RIGHT,
+        ):
+            GtkLayerShell.set_anchor(window, edge, False)
+        if mode == "waybar":
+            if window.get_visible():
+                window.hide()
+            return
+        width = max(210, int(control.get("width", 210)))
+        geometry = monitor.get_geometry()
+        screen_width = float(geometry.width)
+        screen_height = float(geometry.height)
+        if mode == "top":
+            anchors = (GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.LEFT)
+            margins = {
+                GtkLayerShell.Edge.TOP: 34,
+                GtkLayerShell.Edge.LEFT: max(
+                    0, int((screen_width - width) / 2.0)
+                ),
+            }
+        elif mode == "left":
+            anchors = (GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.TOP)
+            margins = {
+                GtkLayerShell.Edge.LEFT: 20,
+                GtkLayerShell.Edge.TOP: max(
+                    0,
+                    int((screen_height - CONTROL_BAR_HEIGHT) / 2.0),
+                ),
+            }
+        elif mode == "right":
+            anchors = (GtkLayerShell.Edge.RIGHT, GtkLayerShell.Edge.TOP)
+            margins = {
+                GtkLayerShell.Edge.RIGHT: 20,
+                GtkLayerShell.Edge.TOP: max(
+                    0,
+                    int((screen_height - CONTROL_BAR_HEIGHT) / 2.0),
+                ),
+            }
+        else:
+            anchors = (
+                GtkLayerShell.Edge.BOTTOM,
+                GtkLayerShell.Edge.LEFT,
+            )
+            margins = {
+                GtkLayerShell.Edge.BOTTOM: 20,
+                GtkLayerShell.Edge.LEFT: max(
+                    0, int((screen_width - width) / 2.0)
+                ),
+            }
+        for edge in anchors:
+            GtkLayerShell.set_anchor(window, edge, True)
+        for edge in (
+            GtkLayerShell.Edge.TOP,
+            GtkLayerShell.Edge.BOTTOM,
+            GtkLayerShell.Edge.LEFT,
+            GtkLayerShell.Edge.RIGHT,
+        ):
+            GtkLayerShell.set_margin(
+                window, edge, int(margins.get(edge, 0))
+            )
+        field = self.fields.get(monitor_key(monitor))
+        visible = True if field is None else bool(field.monitor_visible)
+        try:
+            if visible:
+                if not window.get_visible():
+                    window.show_all()
+            elif window.get_visible():
+                window.hide()
+        except Exception:
+            LOGGER.exception("Could not position widget controls")
 
     def _on_state_bubble_clicked(self, _button, name: str):
         self.restore_widget_state(name)
@@ -11550,6 +12994,8 @@ class WidgetsApp:
             name = f"Layout {index}"
         states[name] = self._state_snapshot()
         if write_saved_states(states):
+            self.config["active_preset"] = name
+            self._schedule_save_config()
             self._refresh_state_bubbles()
             self._update_state_labels(f"Saved preset: {name}")
             LOGGER.info("Saved widget state %s", name)
@@ -11823,6 +13269,7 @@ class WidgetsApp:
         self.sync_animation_timer()
         if self.any_desktop_visible and self._any_widget_visible():
             self._refresh_after_show()
+        self.config["active_preset"] = name
         self._save_config_now()
         self._update_state_labels(f"Restored preset: {name}")
         LOGGER.info("Restored widget state %s", name)
@@ -11861,8 +13308,8 @@ class WidgetsApp:
         return bool(self.config.get("bubbles_enabled", True))
 
     def _create_controls(self, monitor, key: str):
-        window = create_bottom_center_window(
-            monitor, "omarchy-widget-controls", 210, 20
+        window = create_top_center_window(
+            monitor, "omarchy-widget-controls", 210, 34
         )
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         box.get_style_context().add_class("widget-controls")
@@ -11889,7 +13336,6 @@ class WidgetsApp:
         gear.connect("clicked", self._on_options_clicked, key)
         box.pack_start(gear, False, False, 0)
         window.add(box)
-        window.show_all()
         control = {
             "monitor": monitor,
             "window": window,
@@ -11910,6 +13356,7 @@ class WidgetsApp:
             "state_label": None,
             "tab_stack": None,
             "tab_buttons": {},
+            "control_bar_buttons": {},
             "active_tab": "widgets",
             "custom_stack": None,
             "custom_picker_buttons": {},
@@ -12078,6 +13525,20 @@ class WidgetsApp:
         if self.config.get("snap_enabled", False):
             self.snap_all_widgets()
 
+    def _on_control_bar_position_clicked(self, _button, value):
+        if self._syncing_options:
+            return
+        if value not in CONTROL_BAR_POSITION_VALUES:
+            return
+        if self.config.get("widget_controls_position") == value:
+            return
+        self.config["widget_controls_position"] = value
+        for control in self.controls.values():
+            self._position_control_window(control)
+        self._sync_option_widgets()
+        self._save_config_now()
+        LOGGER.info("Widget controls position set to %s", value)
+
     def _create_options_window(self, control):
         window = create_top_center_window(
             control["monitor"], "omarchy-widget-options", 390, 86
@@ -12111,6 +13572,7 @@ class WidgetsApp:
             ("widgets", "WIDGETS"),
             ("bubbles", "BUBBLES"),
             ("snap", "SNAP"),
+            ("bar", "BAR"),
             ("presets", "PRESETS"),
         ):
             tab = Gtk.Button(label=tab_label)
@@ -12336,6 +13798,50 @@ class WidgetsApp:
             0,
         )
         stack.add_named(snap_page, "snap")
+
+        bar_page = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, spacing=5
+        )
+        bar_page.pack_start(
+            make_label("CONTROL BAR POSITION", "options-section"),
+            False,
+            False,
+            0,
+        )
+        bar_buttons = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL, spacing=4
+        )
+        bar_buttons.set_homogeneous(True)
+        control["control_bar_buttons"] = {}
+        for position_value, position_label in CONTROL_BAR_POSITION_OPTIONS:
+            button = Gtk.Button(label=position_label)
+            button.set_relief(Gtk.ReliefStyle.NONE)
+            button.set_can_focus(False)
+            button.set_focus_on_click(False)
+            button.set_tooltip_text(
+                f"Place the global controls at the {position_label.lower()}"
+                if position_value != "waybar"
+                else "Move the global controls into the Waybar"
+            )
+            button.get_style_context().add_class("range-btn")
+            button.connect(
+                "clicked",
+                self._on_control_bar_position_clicked,
+                position_value,
+            )
+            bar_buttons.pack_start(button, True, True, 0)
+            control["control_bar_buttons"][position_value] = button
+        bar_page.pack_start(bar_buttons, False, False, 0)
+        bar_hint = make_label(
+            "Waybar mode hides the floating bar and shows the controls "
+            "in Waybar instead.",
+            "footer",
+        )
+        bar_hint.set_line_wrap(True)
+        bar_hint.set_max_width_chars(44)
+        bar_hint.set_justify(Gtk.Justification.LEFT)
+        bar_page.pack_start(bar_hint, False, False, 0)
+        stack.add_named(bar_page, "bar")
 
         presets_page = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL, spacing=6
@@ -13009,6 +14515,19 @@ class WidgetsApp:
                     snap_now_button.set_sensitive(
                         bool(self.config.get("snap_enabled", False))
                     )
+                current_control_position = self.config.get(
+                    "widget_controls_position",
+                    CONTROL_BAR_POSITION_DEFAULT,
+                )
+                for (
+                    position_value,
+                    button,
+                ) in control.get("control_bar_buttons", {}).items():
+                    context = button.get_style_context()
+                    if position_value == current_control_position:
+                        context.add_class("active")
+                    else:
+                        context.remove_class("active")
                 for key, scale in control.get("option_scales", {}).items():
                     try:
                         value = float(

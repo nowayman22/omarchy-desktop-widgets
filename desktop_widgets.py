@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Desktop-layer weather, status, currency, DeepSeek, disk, app, calendar,
-matrix rain, battery, YouTube, to-do and analog clock widgets.
+matrix rain, battery, YouTube, to-do, analog clock, network, media, Pomodoro
+and system mixer widgets.
 
-Twelve layer-shell surfaces are created per monitor on the Hyprland "bottom"
+Sixteen layer-shell surfaces are created per monitor on the Hyprland "bottom"
 layer: above the wallpaper, below normal windows, visible on every workspace.
 They drift like bubbles with spring, damping and collision physics, settle
 still when movement dies down, and can be dragged with the mouse. Animation
 pauses while an application is visible on the active workspace. A small
-top-center control toggles the bubble effect and exposes a gear options panel.
-Everything is drawn with alpha equal to the configured opacity.
+bottom-center control toggles the bubble effect, restores presets and exposes
+a gear options panel. Everything is drawn with alpha equal to the configured
+opacity.
 """
 
 from __future__ import annotations
@@ -106,6 +108,10 @@ WIDGET_OPTIONS = (
     ("youtube", "YouTube"),
     ("todo", "To Do"),
     ("clock", "Analog Clock"),
+    ("network", "Network"),
+    ("media", "Media"),
+    ("pomodoro", "Pomodoro"),
+    ("mixer", "System Mixer"),
 )
 
 CUSTOM_APP_FILES = (
@@ -270,6 +276,10 @@ WIDGET_HAS_FOOTER = {
     "deepseek",
     "disk",
     "battery",
+    "network",
+    "media",
+    "pomodoro",
+    "mixer",
 }
 WIDGET_ACCENT_OPTIONS = CLOCK_COLOR_OPTIONS
 WIDGET_ACCENT_VALUES = CLOCK_COLOR_VALUES
@@ -318,6 +328,8 @@ WIDGET_ACCENT_DEFAULTS = {
 }
 WIDGET_SPECIFIC_BOOL_OPTIONS = (
     "weather_show_details",
+    "weather_show_tomorrow",
+    "weather_show_sun",
     "status_show_details",
     "status_show_top_cpu",
     "status_show_top_memory",
@@ -333,6 +345,16 @@ WIDGET_SPECIFIC_BOOL_OPTIONS = (
     "youtube_show_options",
     "youtube_show_destination",
     "todo_show_completed",
+    "network_show_graph",
+    "network_show_wifi",
+    "network_show_ip",
+    "media_show_controls",
+    "media_show_progress",
+    "media_show_album",
+    "pomodoro_show_progress",
+    "pomodoro_auto_start",
+    "mixer_show_microphone",
+    "mixer_show_brightness",
 )
 WIDGET_SPECIFIC_BOOL_DEFAULTS = {
     key: True for key in WIDGET_SPECIFIC_BOOL_OPTIONS
@@ -350,12 +372,27 @@ WIDGET_SPECIFIC_NUMERIC_OPTIONS = (
     ("top_process_count", "Top process rows", 1, 10, 1, 0, 5, " rows"),
     ("deepseek_window_hours", "Usage window", 1, 168, 1, 0, 24, " h"),
     ("disk_top_files", "Largest files", 1, 15, 1, 0, 8, " files"),
+    ("pomodoro_focus_minutes", "Focus minutes", 5, 120, 1, 0, 25, " min"),
+    ("pomodoro_break_minutes", "Short break", 1, 60, 1, 0, 5, " min"),
+    ("pomodoro_long_break_minutes", "Long break", 1, 90, 1, 0, 15, " min"),
+    (
+        "pomodoro_sessions_before_long_break",
+        "Long break after",
+        2,
+        8,
+        1,
+        0,
+        4,
+        " sessions",
+    ),
 )
 WIDGET_SPECIFIC_NUMERIC_MAP = {
     entry[0]: entry for entry in WIDGET_SPECIFIC_NUMERIC_OPTIONS
 }
 WIDGET_SPECIFIC_BOOL_LABELS = {
     "weather_show_details": "Show detailed lines",
+    "weather_show_tomorrow": "Show tomorrow forecast",
+    "weather_show_sun": "Show sunrise and sunset",
     "status_show_details": "Show metric details",
     "status_show_top_cpu": "Show top CPU list",
     "status_show_top_memory": "Show top memory list",
@@ -371,6 +408,16 @@ WIDGET_SPECIFIC_BOOL_LABELS = {
     "youtube_show_options": "Show download options",
     "youtube_show_destination": "Show destination path",
     "todo_show_completed": "Show completed tasks",
+    "network_show_graph": "Show traffic graph",
+    "network_show_wifi": "Show Wi-Fi details",
+    "network_show_ip": "Show IP address",
+    "media_show_controls": "Show playback controls",
+    "media_show_progress": "Show track progress",
+    "media_show_album": "Show album",
+    "pomodoro_show_progress": "Show phase progress",
+    "pomodoro_auto_start": "Auto-start next phase",
+    "mixer_show_microphone": "Show microphone",
+    "mixer_show_brightness": "Show brightness",
 }
 WIDGET_SPECIFIC_CHOICE_LABELS = {
     "battery_history_interval": "History interval",
@@ -388,10 +435,16 @@ WIDGET_PICKER_LABELS = {
     "youtube": "YouTube",
     "todo": "To Do",
     "clock": "Clock",
+    "network": "Network",
+    "media": "Media",
+    "pomodoro": "Pomodoro",
+    "mixer": "Mixer",
 }
 WIDGET_SPECIFIC_BY_WIDGET = {
     "weather": (
         "weather_show_details",
+        "weather_show_tomorrow",
+        "weather_show_sun",
     ),
     "status": (
         "status_show_details",
@@ -434,6 +487,28 @@ WIDGET_SPECIFIC_BY_WIDGET = {
         "todo_visible_rows",
     ),
     "clock": (),
+    "network": (
+        "network_show_graph",
+        "network_show_wifi",
+        "network_show_ip",
+    ),
+    "media": (
+        "media_show_controls",
+        "media_show_progress",
+        "media_show_album",
+    ),
+    "pomodoro": (
+        "pomodoro_show_progress",
+        "pomodoro_auto_start",
+        "pomodoro_focus_minutes",
+        "pomodoro_break_minutes",
+        "pomodoro_long_break_minutes",
+        "pomodoro_sessions_before_long_break",
+    ),
+    "mixer": (
+        "mixer_show_microphone",
+        "mixer_show_brightness",
+    ),
 }
 
 DEFAULT_CONFIG = {
@@ -503,6 +578,10 @@ DEFAULT_CONFIG = {
     "battery_history_interval": BATTERY_HISTORY_DEFAULT,
     "apps_columns": 3,
     "todo_visible_rows": 8,
+    "pomodoro_focus_minutes": 25,
+    "pomodoro_break_minutes": 5,
+    "pomodoro_long_break_minutes": 15,
+    "pomodoro_sessions_before_long_break": 4,
     "currency_refresh_seconds": 1800,
     "deepseek_refresh_seconds": 60,
     "deepseek_window_hours": 24,
@@ -1153,7 +1232,7 @@ def fetch_forecast(latitude: float, longitude: float) -> dict:
         ),
         "daily": (
             "weather_code,temperature_2m_max,temperature_2m_min,"
-            "precipitation_probability_max"
+            "precipitation_probability_max,sunrise,sunset"
         ),
         "timezone": "auto",
         "forecast_days": 2,
@@ -1166,8 +1245,18 @@ def fetch_forecast(latitude: float, longitude: float) -> dict:
     daily = data["daily"]
     code = int(current["weather_code"])
     rain = daily.get("precipitation_probability_max") or [0]
-    high = daily["temperature_2m_max"][0]
-    low = daily["temperature_2m_min"][0]
+    codes = daily.get("weather_code") or []
+    highs = daily.get("temperature_2m_max") or []
+    lows = daily.get("temperature_2m_min") or []
+    sunrises = daily.get("sunrise") or []
+    sunsets = daily.get("sunset") or []
+    high = highs[0] if highs else None
+    low = lows[0] if lows else None
+    tomorrow_code = (
+        int(codes[1])
+        if len(codes) > 1 and codes[1] is not None
+        else None
+    )
     return {
         "temp": current.get("temperature_2m"),
         "feels": current.get("apparent_temperature"),
@@ -1178,6 +1267,20 @@ def fetch_forecast(latitude: float, longitude: float) -> dict:
         "low": low,
         "rain": rain[0] if rain[0] is not None else 0,
         "time": current.get("time"),
+        "sunrise": sunrises[0] if sunrises else None,
+        "sunset": sunsets[0] if sunsets else None,
+        "tomorrow_high": highs[1] if len(highs) > 1 else None,
+        "tomorrow_low": lows[1] if len(lows) > 1 else None,
+        "tomorrow_rain": (
+            rain[1] if len(rain) > 1 and rain[1] is not None else None
+        ),
+        "tomorrow_desc": (
+            WMO_DESCRIPTIONS.get(
+                tomorrow_code, f"Weather code {tomorrow_code}"
+            )
+            if tomorrow_code is not None
+            else None
+        ),
     }
 
 
@@ -3618,6 +3721,75 @@ window, window.background {{
     border-color: {_rgba(accent, 0.62 * opacity)};
     background-color: {_rgba(accent, 0.15 * opacity)};
 }}
+.net-label {{
+    color: {_rgba(accent, 0.78 * opacity)};
+    font-size: 11px;
+    font-weight: bold;
+}}
+.net-rate {{
+    color: {_rgba(foreground, 0.98 * opacity)};
+    font-size: 25px;
+    font-weight: bold;
+}}
+.net-rate-up {{
+    color: {_rgba(color2, 0.98 * opacity)};
+}}
+.net-interface {{
+    color: {_rgba(foreground, 0.70 * opacity)};
+    font-size: 12px;
+}}
+.media-title {{
+    color: {_rgba(foreground, 0.98 * opacity)};
+    font-size: 18px;
+    font-weight: bold;
+}}
+.media-artist {{
+    color: {_rgba(accent, 0.95 * opacity)};
+    font-size: 15px;
+}}
+.media-album {{
+    color: {_rgba(foreground, 0.60 * opacity)};
+    font-size: 12px;
+}}
+.media-status {{
+    color: {_rgba(foreground, 0.70 * opacity)};
+    font-size: 11px;
+}}
+.media-progress trough,
+.pomodoro-progress trough,
+.mixer-progress trough {{
+    background-color: {_rgba(foreground, 0.16 * opacity)};
+    border: none;
+    border-radius: 3px;
+    min-height: 6px;
+}}
+.media-progress progress,
+.pomodoro-progress progress,
+.mixer-progress progress {{
+    background-color: {_rgba(accent, 0.82 * opacity)};
+    border: none;
+    border-radius: 3px;
+    min-height: 6px;
+}}
+.pomodoro-time {{
+    color: {_rgba(accent, 0.98 * opacity)};
+    font-size: 42px;
+    font-weight: bold;
+}}
+.pomodoro-phase {{
+    color: {_rgba(accent, 0.82 * opacity)};
+    font-size: 12px;
+    font-weight: bold;
+}}
+.mixer-label {{
+    color: {_rgba(foreground, 0.82 * opacity)};
+    font-size: 12px;
+}}
+.mixer-value {{
+    color: {_rgba(accent, 0.96 * opacity)};
+    font-size: 14px;
+    font-weight: bold;
+}}
 """
 
 
@@ -3648,6 +3820,17 @@ WIDGET_FONT_BASE_SIZES = {
     "todo-entry": 12.0,
     "option-label": 12.0,
     "range-btn": 11.0,
+    "net-label": 11.0,
+    "net-rate": 25.0,
+    "net-interface": 12.0,
+    "media-title": 18.0,
+    "media-artist": 15.0,
+    "media-album": 12.0,
+    "media-status": 11.0,
+    "pomodoro-time": 42.0,
+    "pomodoro-phase": 12.0,
+    "mixer-label": 12.0,
+    "mixer-value": 14.0,
 }
 WIDGET_ACCENT_TEXT_CLASSES = (
     "title",
@@ -3656,6 +3839,11 @@ WIDGET_ACCENT_TEXT_CLASSES = (
     "pair-usd-cad",
     "cal-month",
     "battery-percent",
+    "net-label",
+    "media-artist",
+    "pomodoro-time",
+    "pomodoro-phase",
+    "mixer-value",
 )
 
 
@@ -3927,6 +4115,44 @@ def create_top_center_window(
     GtkLayerShell.set_anchor(window, GtkLayerShell.Edge.TOP, True)
     GtkLayerShell.set_anchor(window, GtkLayerShell.Edge.LEFT, True)
     GtkLayerShell.set_margin(window, GtkLayerShell.Edge.TOP, top_margin)
+    geometry = monitor.get_geometry()
+    left_margin = max(0, int((geometry.width - width) / 2.0))
+    GtkLayerShell.set_margin(
+        window, GtkLayerShell.Edge.LEFT, left_margin
+    )
+    window.set_size_request(width, -1)
+    return window
+
+
+def create_bottom_center_window(
+    monitor,
+    namespace: str,
+    width: int,
+    bottom_margin: int,
+) -> Gtk.Window:
+    window = Gtk.Window()
+    window.set_decorated(False)
+    window.set_resizable(False)
+    window.set_skip_taskbar_hint(True)
+    window.set_skip_pager_hint(True)
+    window.set_accept_focus(False)
+    window.set_focus_on_map(False)
+    window.set_app_paintable(True)
+
+    screen = window.get_screen()
+    visual = screen.get_rgba_visual()
+    if visual is not None:
+        window.set_visual(visual)
+
+    GtkLayerShell.init_for_window(window)
+    GtkLayerShell.set_monitor(window, monitor)
+    GtkLayerShell.set_namespace(window, namespace)
+    GtkLayerShell.set_layer(window, GtkLayerShell.Layer.TOP)
+    GtkLayerShell.set_keyboard_mode(window, GtkLayerShell.KeyboardMode.NONE)
+    GtkLayerShell.set_exclusive_zone(window, -1)
+    GtkLayerShell.set_anchor(window, GtkLayerShell.Edge.BOTTOM, True)
+    GtkLayerShell.set_anchor(window, GtkLayerShell.Edge.LEFT, True)
+    GtkLayerShell.set_margin(window, GtkLayerShell.Edge.BOTTOM, bottom_margin)
     geometry = monitor.get_geometry()
     left_margin = max(0, int((geometry.width - width) / 2.0))
     GtkLayerShell.set_margin(
@@ -4212,10 +4438,28 @@ class WeatherCard(CardCustomizationMixin):
             condition = make_label("Loading weather...", "cond")
             detail_one = make_label("", "detail")
             detail_two = make_label("", "detail")
-            for widget in (place, condition, detail_one, detail_two):
+            tomorrow_label = make_label("", "detail")
+            sun_label = make_label("", "detail")
+            for widget in (
+                place,
+                condition,
+                detail_one,
+                detail_two,
+                tomorrow_label,
+                sun_label,
+            ):
                 row.pack_start(widget, False, False, 0)
             rows_box.pack_start(row, False, False, 0)
-            self.rows.append((place, condition, detail_one, detail_two))
+            self.rows.append(
+                (
+                    place,
+                    condition,
+                    detail_one,
+                    detail_two,
+                    tomorrow_label,
+                    sun_label,
+                )
+            )
         self.main_box.pack_start(rows_box, False, False, 0)
 
         self.footer = make_label("Loading weather...", "footer")
@@ -4228,13 +4472,41 @@ class WeatherCard(CardCustomizationMixin):
         show_details = bool(
             self.app.config.get("weather_show_details", True)
         )
-        for _place, _condition, detail_one, detail_two in self.rows:
+        show_tomorrow = bool(
+            self.app.config.get("weather_show_tomorrow", True)
+        )
+        show_sun = bool(
+            self.app.config.get("weather_show_sun", True)
+        )
+        for (
+            _place,
+            _condition,
+            detail_one,
+            detail_two,
+            tomorrow_label,
+            sun_label,
+        ) in self.rows:
             detail_one.set_visible(show_details)
             detail_two.set_visible(show_details)
+            tomorrow_label.set_visible(show_tomorrow)
+            sun_label.set_visible(show_sun)
 
     def update(self, entries: list[dict]):
+        def short_time(value):
+            text_value = str(value or "")
+            if "T" in text_value:
+                return text_value.split("T", 1)[1][:5]
+            return text_value[-5:] if len(text_value) >= 5 else ""
+
         for row, entry in zip(self.rows, entries):
-            place, condition, detail_one, detail_two = row
+            (
+                place,
+                condition,
+                detail_one,
+                detail_two,
+                tomorrow_label,
+                sun_label,
+            ) = row
             label = entry.get("label") or ""
             if entry.get("ok"):
                 if entry.get("auto") and entry.get("place"):
@@ -4255,16 +4527,46 @@ class WeatherCard(CardCustomizationMixin):
                     f"{_fmt_num(entry.get('low'), 0)}° · "
                     f"Precipitation {_fmt_num(entry.get('rain'), 0)}%"
                 )
+                tomorrow_parts = []
+                tomorrow_high = entry.get("tomorrow_high")
+                tomorrow_low = entry.get("tomorrow_low")
+                if (
+                    isinstance(tomorrow_high, (int, float))
+                    and isinstance(tomorrow_low, (int, float))
+                ):
+                    tomorrow_parts.append(
+                        f"Tomorrow {entry.get('tomorrow_desc') or 'Weather'} "
+                        f"{_fmt_temp(tomorrow_high)} / "
+                        f"{_fmt_temp(tomorrow_low)}"
+                    )
+                    tomorrow_rain = entry.get("tomorrow_rain")
+                    if isinstance(tomorrow_rain, (int, float)):
+                        tomorrow_parts.append(
+                            f"Precipitation {_fmt_num(tomorrow_rain, 0)}%"
+                        )
+                tomorrow_label.set_text(" · ".join(tomorrow_parts))
+                sunrise = short_time(entry.get("sunrise"))
+                sunset = short_time(entry.get("sunset"))
+                if sunrise or sunset:
+                    sun_label.set_text(
+                        f"↑ {sunrise or '--:--'} · ↓ {sunset or '--:--'}"
+                    )
+                else:
+                    sun_label.set_text("")
             elif entry.get("loading"):
                 place.set_text(label)
                 condition.set_text("Loading...")
                 detail_one.set_text("")
                 detail_two.set_text("")
+                tomorrow_label.set_text("")
+                sun_label.set_text("")
             else:
                 place.set_text(label)
                 condition.set_text("Weather unavailable")
                 detail_one.set_text("Retrying automatically")
                 detail_two.set_text("")
+                tomorrow_label.set_text("")
+                sun_label.set_text("")
 
         ok_entries = [entry for entry in entries if entry.get("ok")]
         if not ok_entries:
@@ -8074,6 +8376,1367 @@ class YouTubeCard(CardCustomizationMixin):
         self.window.destroy()
 
 
+def _widget_card_active(card, widget_key):
+    if getattr(card, "_destroyed", False):
+        return False
+    try:
+        if not card.window.get_visible():
+            return False
+        owner = getattr(card, "_bubble_owner", None)
+        if owner is not None and not owner[0].monitor_visible:
+            return False
+        if not card.app.any_desktop_visible:
+            return False
+        return card.app._widget_visible(widget_key)
+    except Exception:
+        return False
+
+
+class NetworkCard(CardCustomizationMixin):
+    SAMPLE_SECONDS = 60.0
+
+    def __init__(self, app, monitor):
+        self.app = app
+        self.monitor = monitor
+        self.interface = ""
+        self.interface_info = {}
+        self.history = []
+        self._prev_counters = None
+        self._prev_sample_time = None
+        self._last_info_refresh = 0.0
+        self._sampled_at = None
+        self._timer_id = None
+        self._destroyed = False
+        self.window = create_layer_window(
+            monitor, "omarchy-network-widget", 470, {}, {}
+        )
+        main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
+        main_box.get_style_context().add_class("card")
+
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.header = header
+        title = make_label("NETWORK", "title")
+        title.set_hexpand(True)
+        header.pack_start(title, True, True, 0)
+        header.pack_end(
+            make_update_button(
+                lambda: self.app.refresh_widget("network"),
+                "Update network traffic",
+            ),
+            False,
+            False,
+            0,
+        )
+        header.pack_end(
+            make_gear_button(
+                self._on_card_settings_clicked,
+                "Network settings",
+            ),
+            False,
+            False,
+            0,
+        )
+        main_box.pack_start(header, False, False, 0)
+
+        rates = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=36)
+        down_box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, spacing=0
+        )
+        down_box.pack_start(
+            make_label("DOWNLOAD", "net-label"), False, False, 0
+        )
+        self.down_label = make_label("--", "net-rate")
+        down_box.pack_start(self.down_label, False, False, 0)
+        up_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        up_box.pack_start(
+            make_label("UPLOAD", "net-label"), False, False, 0
+        )
+        self.up_label = make_label("--", "net-rate")
+        self.up_label.get_style_context().add_class("net-rate-up")
+        up_box.pack_start(self.up_label, False, False, 0)
+        rates.pack_start(down_box, False, False, 0)
+        rates.pack_start(up_box, False, False, 0)
+        main_box.pack_start(rates, False, False, 0)
+
+        self.interface_label = make_label(
+            "Detecting network...", "net-interface"
+        )
+        self.interface_label.set_ellipsize(Pango.EllipsizeMode.END)
+        self.interface_label.set_max_width_chars(64)
+        main_box.pack_start(self.interface_label, False, False, 0)
+
+        self.chart = Gtk.DrawingArea()
+        self.chart.set_size_request(422, 76)
+        self.chart.connect("draw", self._on_draw)
+        main_box.pack_start(self.chart, False, False, 0)
+
+        self.footer = make_label("Collecting traffic...", "footer")
+        main_box.pack_start(self.footer, False, False, 0)
+
+        self.setup_card_shell("network", main_box, 470)
+        self._sample()
+        self._timer_id = GLib.timeout_add(1000, self._on_timer)
+
+    @staticmethod
+    def _fmt_rate(value):
+        try:
+            rate = max(0.0, float(value))
+        except (TypeError, ValueError):
+            return "--"
+        units = ("B/s", "KB/s", "MB/s", "GB/s")
+        index = 0
+        while rate >= 1024.0 and index < len(units) - 1:
+            rate /= 1024.0
+            index += 1
+        if index == 0:
+            return f"{rate:.0f} {units[index]}"
+        return f"{rate:.1f} {units[index]}"
+
+    @staticmethod
+    def _read_counters(interface):
+        try:
+            lines = Path("/proc/net/dev").read_text().splitlines()
+        except OSError:
+            return None
+        for line in lines[2:]:
+            if ":" not in line:
+                continue
+            name, payload = line.split(":", 1)
+            if name.strip() != interface:
+                continue
+            fields = payload.split()
+            if len(fields) < 10:
+                return None
+            try:
+                return int(fields[0]), int(fields[8])
+            except ValueError:
+                return None
+        return None
+
+    @staticmethod
+    def _detect_interface():
+        try:
+            lines = Path("/proc/net/route").read_text().splitlines()
+        except OSError:
+            lines = []
+        for line in lines[1:]:
+            fields = line.split()
+            if (
+                len(fields) >= 4
+                and fields[1] == "00000000"
+                and fields[0] != "lo"
+            ):
+                return fields[0]
+        try:
+            lines = Path("/proc/net/dev").read_text().splitlines()
+        except OSError:
+            return "lo"
+        for line in lines[2:]:
+            if ":" not in line:
+                continue
+            name = line.split(":", 1)[0].strip()
+            if name and name != "lo":
+                return name
+        return "lo"
+
+    @staticmethod
+    def _collect_interface_info(interface):
+        info = {
+            "ip": "",
+            "ssid": "",
+            "signal": "",
+            "wireless": Path(
+                f"/sys/class/net/{interface}/wireless"
+            ).exists(),
+        }
+        try:
+            output = subprocess.check_output(
+                ["ip", "-4", "-o", "addr", "show", "dev", interface],
+                text=True,
+                timeout=2,
+                stderr=subprocess.DEVNULL,
+            )
+            for line in output.splitlines():
+                tokens = line.split()
+                if "inet" in tokens:
+                    index = tokens.index("inet")
+                    if index + 1 < len(tokens):
+                        info["ip"] = tokens[index + 1].split("/")[0]
+                    break
+        except Exception:
+            pass
+        try:
+            output = subprocess.check_output(
+                ["iw", "dev", interface, "link"],
+                text=True,
+                timeout=2,
+                stderr=subprocess.DEVNULL,
+            )
+            for line in output.splitlines():
+                line = line.strip()
+                if line.startswith("SSID:"):
+                    info["ssid"] = line.split(":", 1)[1].strip()
+                    info["wireless"] = True
+                elif line.startswith("signal:"):
+                    info["signal"] = line.split(":", 1)[1].strip()
+                    info["wireless"] = True
+        except Exception:
+            pass
+        return info
+
+    def _update_display_text(self):
+        info = self.interface_info
+        show_wifi = bool(self.app.config.get("network_show_wifi", True))
+        show_ip = bool(self.app.config.get("network_show_ip", True))
+        parts = [self.interface or "Network"]
+        if show_wifi:
+            if info.get("ssid"):
+                parts.append(info["ssid"])
+                if info.get("signal"):
+                    parts.append(info["signal"])
+            elif info.get("wireless") is False:
+                parts.append("Ethernet")
+        self.interface_label.set_text(" · ".join(parts))
+        footer_parts = []
+        if show_ip and info.get("ip"):
+            footer_parts.append(info["ip"])
+        if self._sampled_at is not None:
+            footer_parts.append(
+                "Updated "
+                + time.strftime(
+                    "%H:%M:%S", time.localtime(self._sampled_at)
+                )
+            )
+        self.footer.set_text(
+            " · ".join(footer_parts) or "Sampling network traffic"
+        )
+
+    def _sample(self):
+        interface = self._detect_interface()
+        if interface != self.interface:
+            self.interface = interface
+            self.interface_info = self._collect_interface_info(interface)
+            self._last_info_refresh = time.monotonic()
+            self._prev_counters = None
+            self._prev_sample_time = None
+            self.history = []
+        counters = self._read_counters(interface)
+        now = time.monotonic()
+        down = up = 0.0
+        if (
+            counters is not None
+            and self._prev_counters is not None
+            and self._prev_sample_time is not None
+        ):
+            elapsed = now - self._prev_sample_time
+            if elapsed > 0.001:
+                down_delta = counters[0] - self._prev_counters[0]
+                up_delta = counters[1] - self._prev_counters[1]
+                if down_delta >= 0:
+                    down = down_delta / elapsed
+                if up_delta >= 0:
+                    up = up_delta / elapsed
+        if counters is not None:
+            self._prev_counters = counters
+            self._prev_sample_time = now
+        self.history.append((now, down, up))
+        cutoff = now - self.SAMPLE_SECONDS
+        self.history = [
+            point for point in self.history if point[0] >= cutoff
+        ]
+        self.down_label.set_text(self._fmt_rate(down))
+        self.up_label.set_text(self._fmt_rate(up))
+        self._sampled_at = time.time()
+        if now - self._last_info_refresh >= 30.0:
+            self.interface_info = self._collect_interface_info(interface)
+            self._last_info_refresh = now
+        self._update_display_text()
+        self.chart.queue_draw()
+
+    def sample_now(self):
+        self._sample()
+
+    def _on_timer(self):
+        if self._destroyed:
+            return False
+        if _widget_card_active(self, "network"):
+            self._sample()
+        else:
+            self._prev_counters = None
+            self._prev_sample_time = None
+        return True
+
+    def apply_widget_options(self, width, scale):
+        chart_height = max(34, int(round(76.0 * scale)))
+        chart_width = max(160, int(round(width - 48.0 * scale)))
+        self.chart.set_size_request(chart_width, chart_height)
+        self.chart.set_visible(
+            bool(self.app.config.get("network_show_graph", True))
+        )
+        self._update_display_text()
+        self.chart.queue_draw()
+
+    def _on_draw(self, widget, cr):
+        width = widget.get_allocated_width()
+        height = widget.get_allocated_height()
+        if width <= 4 or height <= 4:
+            return False
+        colors = self.app.colors or {}
+        foreground = colors.get("foreground", "#d4be98")
+        accent = resolve_widget_accent(colors, self.app.config, "network")
+        color2 = colors.get("color2", "#a9b665")
+        fr, fg, fb = _hex_to_rgb(foreground)
+        ar, ag, ab = _hex_to_rgb(accent)
+        ur, ug, ub = _hex_to_rgb(color2)
+        opacity = self.app.opacity
+        scale = self._widget_map_value("widget_scale", 1.0)
+        cr.set_line_width(1.0)
+        for fraction in (0.25, 0.5, 0.75):
+            cr.set_source_rgba(
+                fr / 255.0, fg / 255.0, fb / 255.0, 0.10 * opacity
+            )
+            cr.move_to(0.0, height * fraction)
+            cr.line_to(width, height * fraction)
+            cr.stroke()
+        points = self.history
+        if len(points) < 2:
+            cr.set_source_rgba(
+                fr / 255.0, fg / 255.0, fb / 255.0, 0.55 * opacity
+            )
+            cr.select_font_face(
+                "JetBrainsMono Nerd Font Mono",
+                cairo.FONT_SLANT_NORMAL,
+                cairo.FONT_WEIGHT_NORMAL,
+            )
+            cr.set_font_size(max(8.0, 10.0 * scale))
+            cr.move_to(4.0, height / 2.0 + 3.0)
+            cr.show_text("Collecting traffic...")
+            return False
+        max_rate = max(
+            max(point[1], point[2]) for point in points
+        )
+        if max_rate <= 0.0:
+            max_rate = 1024.0
+        time_start = points[0][0]
+        time_end = points[-1][0]
+        if time_end <= time_start:
+            time_end = time_start + 1.0
+        pad_top = 4.0
+        pad_bottom = 4.0
+
+        def x_at(stamp):
+            return (
+                (stamp - time_start) / (time_end - time_start)
+            ) * (width - 2.0) + 1.0
+
+        def y_at(value):
+            return (
+                height
+                - pad_bottom
+                - (value / max_rate)
+                * (height - pad_top - pad_bottom)
+            )
+
+        cr.move_to(x_at(points[0][0]), y_at(points[0][1]))
+        for stamp, down_value, _up_value in points[1:]:
+            cr.line_to(x_at(stamp), y_at(down_value))
+        cr.line_to(x_at(time_end), height)
+        cr.line_to(x_at(time_start), height)
+        cr.close_path()
+        cr.set_source_rgba(
+            ar / 255.0, ag / 255.0, ab / 255.0, 0.12 * opacity
+        )
+        cr.fill()
+
+        for series_index, (red, green, blue) in (
+            (1, (ar, ag, ab)),
+            (2, (ur, ug, ub)),
+        ):
+            cr.move_to(
+                x_at(points[0][0]), y_at(points[0][series_index])
+            )
+            for point in points[1:]:
+                cr.line_to(
+                    x_at(point[0]), y_at(point[series_index])
+                )
+            cr.set_source_rgba(
+                red / 255.0,
+                green / 255.0,
+                blue / 255.0,
+                0.95 * opacity,
+            )
+            cr.set_line_width(max(1.0, 1.7 * scale))
+            cr.set_line_join(cairo.LINE_JOIN_ROUND)
+            cr.stroke()
+            last = points[-1]
+            cr.arc(
+                x_at(last[0]),
+                y_at(last[series_index]),
+                max(1.8, 2.3 * scale),
+                0.0,
+                math.tau,
+            )
+            cr.fill()
+        return False
+
+    def destroy(self):
+        self._destroyed = True
+        if self._timer_id is not None:
+            try:
+                GLib.source_remove(self._timer_id)
+            except Exception:
+                pass
+            self._timer_id = None
+        self.window.destroy()
+
+
+class MediaCard(CardCustomizationMixin):
+    def __init__(self, app, monitor):
+        self.app = app
+        self.monitor = monitor
+        self.player = ""
+        self._fetching = False
+        self._destroyed = False
+        self._timer_id = None
+        self._current_album = ""
+        self.window = create_layer_window(
+            monitor, "omarchy-media-widget", 470, {}, {}
+        )
+        main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        main_box.get_style_context().add_class("card")
+
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.header = header
+        title = make_label("MEDIA", "title")
+        title.set_hexpand(True)
+        header.pack_start(title, True, True, 0)
+        header.pack_end(
+            make_update_button(
+                lambda: self.app.refresh_widget("media"),
+                "Update media playback",
+            ),
+            False,
+            False,
+            0,
+        )
+        header.pack_end(
+            make_gear_button(
+                self._on_card_settings_clicked,
+                "Media settings",
+            ),
+            False,
+            False,
+            0,
+        )
+        main_box.pack_start(header, False, False, 0)
+
+        self.title_label = make_label("No active media", "media-title")
+        self.title_label.set_ellipsize(Pango.EllipsizeMode.END)
+        self.title_label.set_max_width_chars(42)
+        main_box.pack_start(self.title_label, False, False, 0)
+        self.artist_label = make_label("", "media-artist")
+        self.artist_label.set_ellipsize(Pango.EllipsizeMode.END)
+        self.artist_label.set_max_width_chars(42)
+        main_box.pack_start(self.artist_label, False, False, 0)
+        self.album_label = make_label("", "media-album")
+        self.album_label.set_ellipsize(Pango.EllipsizeMode.END)
+        self.album_label.set_max_width_chars(42)
+        main_box.pack_start(self.album_label, False, False, 0)
+        self.status_label = make_label(
+            "Waiting for a player", "media-status"
+        )
+        main_box.pack_start(self.status_label, False, False, 0)
+
+        self.controls_row = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL, spacing=6
+        )
+        self.prev_button = self._make_control_button(
+            "PREV", "previous", "Previous track"
+        )
+        self.play_button = self._make_control_button(
+            "PLAY", "play-pause", "Play or pause"
+        )
+        self.next_button = self._make_control_button(
+            "NEXT", "next", "Next track"
+        )
+        self.controls_row.pack_start(
+            self.prev_button, False, False, 0
+        )
+        self.controls_row.pack_start(
+            self.play_button, False, False, 0
+        )
+        self.controls_row.pack_start(
+            self.next_button, False, False, 0
+        )
+        main_box.pack_start(self.controls_row, False, False, 0)
+
+        self.progress_section = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, spacing=2
+        )
+        self.progress_bar = Gtk.ProgressBar()
+        self.progress_bar.set_show_text(False)
+        self.progress_bar.set_fraction(0.0)
+        self.progress_bar.get_style_context().add_class(
+            "media-progress"
+        )
+        self.progress_section.pack_start(
+            self.progress_bar, False, False, 0
+        )
+        self.progress_label = make_label("", "media-status")
+        self.progress_section.pack_start(
+            self.progress_label, False, False, 0
+        )
+        main_box.pack_start(self.progress_section, False, False, 0)
+
+        self.footer = make_label("No active media session", "footer")
+        main_box.pack_start(self.footer, False, False, 0)
+
+        self.setup_card_shell("media", main_box, 470)
+        self._set_controls_sensitive(False)
+        self._render_state({})
+        self.request_refresh()
+        self._timer_id = GLib.timeout_add(1000, self._on_timer)
+
+    def _make_control_button(self, label, action, tooltip):
+        button = Gtk.Button(label=label)
+        button.set_relief(Gtk.ReliefStyle.NONE)
+        button.set_can_focus(False)
+        button.set_focus_on_click(False)
+        button.set_tooltip_text(tooltip)
+        button.get_style_context().add_class("range-btn")
+        button.connect("clicked", self._on_control_clicked, action)
+        return button
+
+    def _set_controls_sensitive(self, enabled):
+        for button in (
+            self.prev_button,
+            self.play_button,
+            self.next_button,
+        ):
+            button.set_sensitive(bool(enabled))
+
+    def _is_active(self):
+        return _widget_card_active(self, "media")
+
+    def _on_timer(self):
+        if self._destroyed:
+            return False
+        if self._is_active():
+            self.request_refresh()
+        return True
+
+    def apply_widget_options(self, _width, _scale):
+        self.controls_row.set_visible(
+            bool(self.app.config.get("media_show_controls", True))
+        )
+        self.album_label.set_visible(
+            bool(self.app.config.get("media_show_album", True))
+            and bool(self._current_album)
+        )
+        self.progress_section.set_visible(
+            bool(self.app.config.get("media_show_progress", True))
+        )
+
+    def request_refresh(self):
+        if self._fetching or self._destroyed:
+            return
+        self._fetching = True
+        threading.Thread(
+            target=self._fetch_worker,
+            name="media-refresh",
+            daemon=True,
+        ).start()
+
+    @staticmethod
+    def _run_playerctl(arguments):
+        try:
+            result = subprocess.run(
+                ["playerctl", *arguments],
+                capture_output=True,
+                text=True,
+                timeout=2,
+            )
+            return result.returncode, result.stdout
+        except Exception:
+            return 1, ""
+
+    def _fetch_worker(self):
+        state = {
+            "player": "",
+            "status": "No active player",
+            "title": "",
+            "artist": "",
+            "album": "",
+            "position": 0.0,
+            "length": 0.0,
+        }
+        try:
+            code, output = self._run_playerctl(["-l"])
+            players = [
+                line.strip()
+                for line in output.splitlines()
+                if line.strip()
+            ]
+            chosen = ""
+            chosen_status = ""
+            for player in players:
+                status_code, status_text = self._run_playerctl(
+                    ["-p", player, "status"]
+                )
+                status = (
+                    status_text.strip()
+                    if status_code == 0
+                    else "Stopped"
+                )
+                if not chosen:
+                    chosen = player
+                    chosen_status = status
+                if status.lower() == "playing":
+                    chosen = player
+                    chosen_status = status
+                    break
+            if chosen:
+                state["player"] = chosen
+                state["status"] = chosen_status or "Stopped"
+                metadata_code, metadata_text = self._run_playerctl(
+                    [
+                        "-p",
+                        chosen,
+                        "metadata",
+                        "--format",
+                        "{{title}}\x1f{{artist}}\x1f{{album}}"
+                        "\x1f{{position}}\x1f{{mpris:length}}",
+                    ]
+                )
+                if metadata_code == 0:
+                    fields = metadata_text.rstrip("\r\n").split("\x1f")
+                    while len(fields) < 5:
+                        fields.append("")
+                    title, artist, album, position, length = fields[:5]
+                    try:
+                        position_value = float(position or 0.0) / 1e6
+                    except (TypeError, ValueError):
+                        position_value = 0.0
+                    try:
+                        length_value = float(length or 0.0) / 1e6
+                    except (TypeError, ValueError):
+                        length_value = 0.0
+                    state.update(
+                        {
+                            "title": title.strip(),
+                            "artist": artist.strip(),
+                            "album": album.strip(),
+                            "position": max(0.0, position_value),
+                            "length": max(0.0, length_value),
+                        }
+                    )
+            elif code != 0:
+                state["status"] = "No active player"
+        except Exception:
+            LOGGER.exception("Media polling failed")
+        if not self._destroyed:
+            GLib.idle_add(self._finish_refresh, state)
+
+    def _finish_refresh(self, state):
+        self._fetching = False
+        if self._destroyed:
+            return False
+        self._render_state(state)
+        return False
+
+    @staticmethod
+    def _fmt_time(seconds):
+        try:
+            total = max(0, int(float(seconds)))
+        except (TypeError, ValueError):
+            total = 0
+        hours, remainder = divmod(total, 3600)
+        minutes, secs = divmod(remainder, 60)
+        if hours:
+            return f"{hours}:{minutes:02d}:{secs:02d}"
+        return f"{minutes}:{secs:02d}"
+
+    @staticmethod
+    def _pretty_player(player):
+        name = str(player or "").split(".", 1)[0]
+        name = name.replace("_", " ").replace("-", " ").strip()
+        return name.capitalize() if name else ""
+
+    def _render_state(self, state):
+        if not isinstance(state, dict):
+            state = {}
+        player = str(state.get("player") or "")
+        status = str(state.get("status") or "No active player")
+        title = str(state.get("title") or "").strip()
+        artist = str(state.get("artist") or "").strip()
+        album = str(state.get("album") or "").strip()
+        try:
+            position = float(state.get("position") or 0.0)
+            length = float(state.get("length") or 0.0)
+        except (TypeError, ValueError):
+            position = 0.0
+            length = 0.0
+        self.player = player
+        self._current_album = album
+        if player:
+            self.title_label.set_text(title or "Nothing playing")
+            self.artist_label.set_text(artist or "Unknown artist")
+            self.album_label.set_text(album)
+            self.album_label.set_visible(
+                bool(self.app.config.get("media_show_album", True))
+                and bool(album)
+            )
+            self.status_label.set_text(status.upper())
+            self.play_button.set_label(
+                "PAUSE" if status.lower() == "playing" else "PLAY"
+            )
+            self._set_controls_sensitive(True)
+            if length > 0.0:
+                fraction = min(1.0, max(0.0, position / length))
+                self.progress_bar.set_fraction(fraction)
+                self.progress_label.set_text(
+                    f"{self._fmt_time(position)} / "
+                    f"{self._fmt_time(length)}"
+                )
+            else:
+                self.progress_bar.set_fraction(0.0)
+                self.progress_label.set_text("")
+            player_name = self._pretty_player(player)
+            self.footer.set_text(
+                f"{player_name} · {status.capitalize()}"
+                if player_name
+                else status.capitalize()
+            )
+        else:
+            self.title_label.set_text("No active media")
+            self.artist_label.set_text("")
+            self.album_label.set_text("")
+            self.album_label.set_visible(False)
+            self.status_label.set_text(status)
+            self.play_button.set_label("PLAY")
+            self._set_controls_sensitive(False)
+            self.progress_bar.set_fraction(0.0)
+            self.progress_label.set_text("")
+            self.footer.set_text("No active media session")
+
+    def _on_control_clicked(self, _button, action):
+        player = self.player
+        if not player:
+            self.request_refresh()
+            return
+
+        def worker():
+            self._run_playerctl(["-p", player, action])
+            if not self._destroyed:
+                GLib.idle_add(self.request_refresh)
+
+        threading.Thread(
+            target=worker, name="media-control", daemon=True
+        ).start()
+
+    def destroy(self):
+        self._destroyed = True
+        if self._timer_id is not None:
+            try:
+                GLib.source_remove(self._timer_id)
+            except Exception:
+                pass
+            self._timer_id = None
+        self.window.destroy()
+
+
+class PomodoroCard(CardCustomizationMixin):
+    PHASE_LABELS = {
+        "focus": "FOCUS",
+        "short_break": "SHORT BREAK",
+        "long_break": "LONG BREAK",
+    }
+
+    def __init__(self, app, monitor):
+        self.app = app
+        self.monitor = monitor
+        self.phase = "focus"
+        self.running = False
+        self.phase_duration = self._phase_duration("focus")
+        self.remaining = self.phase_duration
+        self.phase_end = None
+        self.completed_sessions = 0
+        self.focus_streak = 0
+        self._destroyed = False
+        self._timer_id = None
+        self.window = create_layer_window(
+            monitor, "omarchy-pomodoro-widget", 470, {}, {}
+        )
+        main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        main_box.get_style_context().add_class("card")
+
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.header = header
+        title = make_label("POMODORO", "title")
+        title.set_hexpand(True)
+        header.pack_start(title, True, True, 0)
+        header.pack_end(
+            make_update_button(
+                lambda: self.app.refresh_widget("pomodoro"),
+                "Reset Pomodoro cycle",
+            ),
+            False,
+            False,
+            0,
+        )
+        header.pack_end(
+            make_gear_button(
+                self._on_card_settings_clicked,
+                "Pomodoro settings",
+            ),
+            False,
+            False,
+            0,
+        )
+        main_box.pack_start(header, False, False, 0)
+
+        self.time_label = make_label("25:00", "pomodoro-time")
+        self.time_label.set_xalign(0.5)
+        main_box.pack_start(self.time_label, True, True, 0)
+        self.phase_label = make_label("FOCUS", "pomodoro-phase")
+        self.phase_label.set_xalign(0.5)
+        main_box.pack_start(self.phase_label, True, True, 0)
+
+        self.progress = Gtk.ProgressBar()
+        self.progress.set_show_text(False)
+        self.progress.set_fraction(0.0)
+        self.progress.get_style_context().add_class(
+            "pomodoro-progress"
+        )
+        main_box.pack_start(self.progress, False, False, 0)
+
+        controls = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL, spacing=6
+        )
+        self.toggle_button = self._make_control_button(
+            "START", self._on_toggle_clicked, "Start or pause timer"
+        )
+        self.skip_button = self._make_control_button(
+            "SKIP", self._on_skip_clicked, "Skip to next phase"
+        )
+        self.reset_button = self._make_control_button(
+            "RESET", self._on_reset_clicked, "Reset Pomodoro cycle"
+        )
+        controls.pack_start(self.toggle_button, False, False, 0)
+        controls.pack_start(self.skip_button, False, False, 0)
+        controls.pack_start(self.reset_button, False, False, 0)
+        main_box.pack_start(controls, False, False, 0)
+
+        self.footer = make_label("", "footer")
+        main_box.pack_start(self.footer, False, False, 0)
+
+        self.setup_card_shell("pomodoro", main_box, 470)
+        self._update_labels()
+        self._timer_id = GLib.timeout_add(100, self._on_tick)
+
+    def _make_control_button(self, label, callback, tooltip):
+        button = Gtk.Button(label=label)
+        button.set_relief(Gtk.ReliefStyle.NONE)
+        button.set_can_focus(False)
+        button.set_focus_on_click(False)
+        button.set_tooltip_text(tooltip)
+        button.get_style_context().add_class("range-btn")
+        button.connect("clicked", callback)
+        return button
+
+    def _configured_minutes(self, phase):
+        defaults = {
+            "focus": 25,
+            "short_break": 5,
+            "long_break": 15,
+        }
+        key = {
+            "focus": "pomodoro_focus_minutes",
+            "short_break": "pomodoro_break_minutes",
+            "long_break": "pomodoro_long_break_minutes",
+        }[phase]
+        try:
+            value = int(
+                round(float(self.app.config.get(key, defaults[phase])))
+            )
+        except (TypeError, ValueError):
+            value = int(defaults[phase])
+        return max(1, value)
+
+    def _phase_duration(self, phase):
+        return float(self._configured_minutes(phase) * 60)
+
+    def _sessions_before_long_break(self):
+        try:
+            value = int(
+                round(
+                    float(
+                        self.app.config.get(
+                            "pomodoro_sessions_before_long_break", 4
+                        )
+                    )
+                )
+            )
+        except (TypeError, ValueError):
+            value = 4
+        return max(2, value)
+
+    def apply_widget_options(self, _width, _scale):
+        self.progress.set_visible(
+            bool(self.app.config.get("pomodoro_show_progress", True))
+        )
+        configured = self._phase_duration(self.phase)
+        if (
+            not self.running
+            and abs(configured - self.phase_duration) > 0.01
+        ):
+            self.phase_duration = configured
+            self.remaining = configured
+            self.phase_end = None
+        self._update_labels()
+
+    def _update_labels(self):
+        seconds = max(0, int(math.ceil(self.remaining - 1e-9)))
+        minutes, secs = divmod(seconds, 60)
+        self.time_label.set_text(f"{minutes:02d}:{secs:02d}")
+        self.phase_label.set_text(self.PHASE_LABELS.get(self.phase, "FOCUS"))
+        if self.phase_duration > 0.0:
+            fraction = 1.0 - self.remaining / self.phase_duration
+        else:
+            fraction = 0.0
+        self.progress.set_fraction(min(1.0, max(0.0, fraction)))
+        self.toggle_button.set_label("PAUSE" if self.running else "START")
+        self.footer.set_text(
+            f"Completed {self.completed_sessions} sessions · "
+            f"Cycle {self.focus_streak}/"
+            f"{self._sessions_before_long_break()}"
+        )
+
+    def _on_tick(self):
+        if self._destroyed:
+            return False
+        if self.running:
+            now = time.monotonic()
+            if self.phase_end is None:
+                self.phase_end = now + self.remaining
+            self.remaining = max(0.0, self.phase_end - now)
+            if self.remaining <= 0.0:
+                self._complete_phase()
+            else:
+                self._update_labels()
+        return True
+
+    def _next_phase(self, completed_focus):
+        if self.phase == "focus":
+            if completed_focus:
+                self.completed_sessions += 1
+                self.focus_streak += 1
+            if self.focus_streak >= self._sessions_before_long_break():
+                return "long_break"
+            return "short_break"
+        if self.phase == "long_break":
+            self.focus_streak = 0
+        return "focus"
+
+    def _switch_phase(self, next_phase, run):
+        self.phase = next_phase
+        self.phase_duration = self._phase_duration(next_phase)
+        self.remaining = self.phase_duration
+        self.phase_end = (
+            time.monotonic() + self.remaining if run else None
+        )
+        self.running = bool(run)
+        self._update_labels()
+
+    def _complete_phase(self):
+        was_running = self.running
+        auto_start = bool(
+            self.app.config.get("pomodoro_auto_start", True)
+        )
+        next_phase = self._next_phase(completed_focus=True)
+        self._switch_phase(next_phase, was_running and auto_start)
+
+    def _on_toggle_clicked(self, _button):
+        if self.running:
+            if self.phase_end is not None:
+                self.remaining = max(
+                    0.0, self.phase_end - time.monotonic()
+                )
+            self.running = False
+            self.phase_end = None
+        else:
+            if self.remaining <= 0.01:
+                self.remaining = self.phase_duration
+            self.running = True
+            self.phase_end = time.monotonic() + self.remaining
+        self._update_labels()
+
+    def _on_skip_clicked(self, _button):
+        was_running = self.running
+        auto_start = bool(
+            self.app.config.get("pomodoro_auto_start", True)
+        )
+        next_phase = self._next_phase(completed_focus=False)
+        self._switch_phase(next_phase, was_running and auto_start)
+
+    def _on_reset_clicked(self, _button):
+        self.reset_timer()
+
+    def reset_timer(self):
+        self.phase = "focus"
+        self.running = False
+        self.focus_streak = 0
+        self.completed_sessions = 0
+        self.phase_duration = self._phase_duration("focus")
+        self.remaining = self.phase_duration
+        self.phase_end = None
+        self._update_labels()
+
+    def destroy(self):
+        self._destroyed = True
+        if self._timer_id is not None:
+            try:
+                GLib.source_remove(self._timer_id)
+            except Exception:
+                pass
+            self._timer_id = None
+        self.window.destroy()
+
+
+class MixerCard(CardCustomizationMixin):
+    def __init__(self, app, monitor):
+        self.app = app
+        self.monitor = monitor
+        self.data = {}
+        self._fetching = False
+        self._destroyed = False
+        self._timer_id = None
+        self.window = create_layer_window(
+            monitor, "omarchy-mixer-widget", 470, {}, {}
+        )
+        main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
+        main_box.get_style_context().add_class("card")
+
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.header = header
+        title = make_label("SYSTEM MIXER", "title")
+        title.set_hexpand(True)
+        header.pack_start(title, True, True, 0)
+        header.pack_end(
+            make_update_button(
+                lambda: self.app.refresh_widget("mixer"),
+                "Update mixer levels",
+            ),
+            False,
+            False,
+            0,
+        )
+        header.pack_end(
+            make_gear_button(
+                self._on_card_settings_clicked,
+                "Mixer settings",
+            ),
+            False,
+            False,
+            0,
+        )
+        main_box.pack_start(header, False, False, 0)
+
+        self.rows = {}
+        for key, label in (
+            ("volume", "VOLUME"),
+            ("microphone", "MICROPHONE"),
+            ("brightness", "BRIGHTNESS"),
+        ):
+            row_box = Gtk.Box(
+                orientation=Gtk.Orientation.VERTICAL, spacing=2
+            )
+            heading = Gtk.Box(
+                orientation=Gtk.Orientation.HORIZONTAL, spacing=6
+            )
+            name_label = make_label(label, "mixer-label")
+            name_label.set_hexpand(True)
+            right = Gtk.Box(
+                orientation=Gtk.Orientation.HORIZONTAL, spacing=4
+            )
+            value_label = make_label("--", "mixer-value")
+            right.pack_start(value_label, False, False, 0)
+            buttons = {}
+            if key in ("volume", "microphone"):
+                mute_button = self._make_button(
+                    "MUTE",
+                    self._on_mute_clicked,
+                    key,
+                    tooltip="Mute or unmute " + key,
+                )
+                right.pack_start(mute_button, False, False, 0)
+                buttons["mute"] = mute_button
+            minus_button = self._make_button(
+                "-",
+                self._on_step_clicked,
+                key,
+                -5,
+                tooltip=f"Lower {key}",
+            )
+            plus_button = self._make_button(
+                "+",
+                self._on_step_clicked,
+                key,
+                5,
+                tooltip=f"Raise {key}",
+            )
+            right.pack_start(minus_button, False, False, 0)
+            right.pack_start(plus_button, False, False, 0)
+            buttons["minus"] = minus_button
+            buttons["plus"] = plus_button
+            heading.pack_start(name_label, True, True, 0)
+            heading.pack_end(right, False, False, 0)
+            row_box.pack_start(heading, False, False, 0)
+            progress = Gtk.ProgressBar()
+            progress.set_show_text(False)
+            progress.set_fraction(0.0)
+            progress.set_size_request(422, -1)
+            progress.get_style_context().add_class("mixer-progress")
+            row_box.pack_start(progress, False, False, 0)
+            main_box.pack_start(row_box, False, False, 0)
+            self.rows[key] = {
+                "box": row_box,
+                "value": value_label,
+                "progress": progress,
+                "buttons": buttons,
+            }
+
+        self.footer = make_label(
+            "Waiting for audio and display devices", "footer"
+        )
+        main_box.pack_start(self.footer, False, False, 0)
+
+        self.setup_card_shell("mixer", main_box, 470)
+        self.request_refresh()
+        self._timer_id = GLib.timeout_add(1500, self._on_timer)
+
+    @staticmethod
+    def _make_button(label, callback, key, *args, tooltip=None):
+        button = Gtk.Button(label=label)
+        button.set_relief(Gtk.ReliefStyle.NONE)
+        button.set_can_focus(False)
+        button.set_focus_on_click(False)
+        if tooltip:
+            button.set_tooltip_text(tooltip)
+        button.get_style_context().add_class("range-btn")
+        button.connect("clicked", callback, key, *args)
+        return button
+
+    def _is_active(self):
+        return _widget_card_active(self, "mixer")
+
+    def _on_timer(self):
+        if self._destroyed:
+            return False
+        if self._is_active():
+            self.request_refresh()
+        return True
+
+    def apply_widget_options(self, width, scale):
+        self.rows["microphone"]["box"].set_visible(
+            bool(self.app.config.get("mixer_show_microphone", True))
+        )
+        self.rows["brightness"]["box"].set_visible(
+            bool(self.app.config.get("mixer_show_brightness", True))
+        )
+        progress_width = max(160, int(round(width - 48.0 * scale)))
+        for row in self.rows.values():
+            row["progress"].set_size_request(progress_width, -1)
+
+    def request_refresh(self):
+        if self._fetching or self._destroyed:
+            return
+        self._fetching = True
+        threading.Thread(
+            target=self._fetch_worker,
+            name="mixer-refresh",
+            daemon=True,
+        ).start()
+
+    @staticmethod
+    def _read_wpctl(target):
+        try:
+            result = subprocess.run(
+                ["wpctl", "get-volume", target],
+                capture_output=True,
+                text=True,
+                timeout=2,
+            )
+            if result.returncode != 0:
+                return {"ok": False}
+            match = re.search(
+                r"Volume:\s*([0-9.]+)(\s*\[MUTED\])?",
+                result.stdout,
+            )
+            if not match:
+                return {"ok": False}
+            return {
+                "ok": True,
+                "value": max(0.0, float(match.group(1))),
+                "muted": bool(match.group(2)),
+            }
+        except Exception:
+            return {"ok": False}
+
+    @staticmethod
+    def _read_brightness():
+        try:
+            result = subprocess.run(
+                ["brightnessctl", "-m"],
+                capture_output=True,
+                text=True,
+                timeout=2,
+            )
+            if result.returncode != 0:
+                return {"ok": False}
+            lines = [
+                line.strip()
+                for line in result.stdout.splitlines()
+                if line.strip()
+            ]
+            if not lines:
+                return {"ok": False}
+            fields = [
+                field.strip().rstrip("%")
+                for field in lines[0].split(",")
+            ]
+            if len(fields) < 4:
+                return {"ok": False}
+            current = float(fields[2])
+            maximum = float(fields[-1])
+            if maximum <= 0.0:
+                return {"ok": False}
+            return {
+                "ok": True,
+                "value": max(0.0, current / maximum),
+                "muted": False,
+            }
+        except Exception:
+            return {"ok": False}
+
+    def _fetch_worker(self):
+        data = {
+            "volume": self._read_wpctl("@DEFAULT_AUDIO_SINK@"),
+            "microphone": self._read_wpctl(
+                "@DEFAULT_AUDIO_SOURCE@"
+            ),
+            "brightness": self._read_brightness(),
+        }
+        if not self._destroyed:
+            GLib.idle_add(self._finish_refresh, data)
+
+    def _finish_refresh(self, data):
+        self._fetching = False
+        if self._destroyed:
+            return False
+        self.update(data)
+        return False
+
+    def update(self, data):
+        if not isinstance(data, dict):
+            data = {}
+        self.data = data
+        for key, row in self.rows.items():
+            item = data.get(key)
+            if isinstance(item, dict) and item.get("ok"):
+                try:
+                    value = max(0.0, float(item.get("value", 0.0)))
+                except (TypeError, ValueError):
+                    value = 0.0
+                muted = bool(item.get("muted"))
+                text = f"{int(round(value * 100))}%"
+                if muted:
+                    text += " · MUTED"
+                row["value"].set_text(text)
+                row["progress"].set_fraction(
+                    min(1.0, max(0.0, value))
+                )
+            else:
+                row["value"].set_text("--")
+                row["progress"].set_fraction(0.0)
+        if any(
+            isinstance(data.get(key), dict)
+            and data[key].get("ok")
+            for key in self.rows
+        ):
+            self.footer.set_text(
+                "Updated " + time.strftime("%H:%M:%S")
+            )
+        else:
+            self.footer.set_text(
+                "Waiting for audio and display devices"
+            )
+
+    def _run_command(self, arguments):
+        def worker():
+            try:
+                subprocess.run(
+                    arguments,
+                    capture_output=True,
+                    timeout=2,
+                )
+            except Exception:
+                LOGGER.exception("Mixer command failed")
+            if not self._destroyed:
+                GLib.idle_add(self.request_refresh)
+
+        threading.Thread(
+            target=worker, name="mixer-command", daemon=True
+        ).start()
+
+    def _target_for(self, key):
+        if key == "volume":
+            return (
+                "wpctl",
+                "@DEFAULT_AUDIO_SINK@",
+            )
+        if key == "microphone":
+            return (
+                "wpctl",
+                "@DEFAULT_AUDIO_SOURCE@",
+            )
+        return ("brightnessctl", "")
+
+    def _on_step_clicked(self, _button, key, delta):
+        try:
+            step = int(delta)
+        except (TypeError, ValueError):
+            return
+        suffix = f"{abs(step)}%{'+' if step > 0 else '-'}"
+        if key == "brightness":
+            self._run_command(
+                ["brightnessctl", "set", suffix]
+            )
+            return
+        program, target = self._target_for(key)
+        self._run_command(
+            [program, "set-volume", target, suffix]
+        )
+
+    def _on_mute_clicked(self, _button, key):
+        if key not in ("volume", "microphone"):
+            return
+        program, target = self._target_for(key)
+        self._run_command(
+            [program, "set-mute", target, "toggle"]
+        )
+
+    def destroy(self):
+        self._destroyed = True
+        if self._timer_id is not None:
+            try:
+                GLib.source_remove(self._timer_id)
+            except Exception:
+                pass
+            self._timer_id = None
+        self.window.destroy()
+
+
 def hyprland_cursor_pos():
     text = hyprland_request("cursorpos")
     if not text:
@@ -8403,43 +10066,71 @@ class BubbleField:
             width, height = self._measure(bubble)
             if width <= 10 or height <= 10:
                 return False
+        left_columns = (
+            (
+                self.initial_left,
+                (
+                    ("weather", 0.0),
+                    ("currency", 394.0),
+                    ("todo", 673.0),
+                    ("pomodoro", 814.0),
+                ),
+            ),
+            (
+                self.initial_left + 618.0,
+                (
+                    ("status", 0.0),
+                    ("calendar", 294.0),
+                    ("network", 574.0),
+                    ("mixer", 843.0),
+                ),
+            ),
+        )
+        right_columns = (
+            (
+                self.width - 640.0 - self.initial_right,
+                (
+                    ("disk", 0.0),
+                    ("battery", 437.0),
+                    ("media", 744.0),
+                    ("apps", 984.0),
+                ),
+            ),
+            (
+                self.width - self.initial_right,
+                (
+                    ("clock", 0.0),
+                    ("deepseek", 653.0),
+                    ("youtube", 838.0),
+                    ("matrix", 1043.0),
+                ),
+            ),
+        )
+        layout = {}
+        for left_x, entries in left_columns:
+            for key, offset in entries:
+                bubble = self.by_key.get(key)
+                if bubble is None:
+                    continue
+                layout[key] = (
+                    float(left_x),
+                    self.initial_top + float(offset),
+                )
+        for right_x, entries in right_columns:
+            for key, offset in entries:
+                bubble = self.by_key.get(key)
+                if bubble is None:
+                    continue
+                layout[key] = (
+                    float(right_x - bubble["w"]),
+                    self.initial_top + float(offset),
+                )
         for bubble in self.bubbles:
+            key = bubble["key"]
             width = bubble["w"]
             height = bubble["h"]
-            key = bubble["key"]
-            if key == "weather":
-                x = self.initial_left
-                y = self.initial_top
-            elif key == "status":
-                x = self.width - self.initial_right - width
-                y = self.initial_top
-            elif key == "currency":
-                x = self.initial_left
-                y = self.height - self.initial_bottom - height
-            elif key == "deepseek":
-                x = self.width - self.initial_right - width
-                y = self.height - self.initial_bottom - height
-            elif key == "disk":
-                x = self.width - self.initial_right - width
-                y = (self.height - height) / 2.0
-            elif key == "apps":
-                x = self.initial_left
-                y = (self.height - height) / 2.0
-            elif key == "calendar":
-                x = (self.width - width) / 2.0
-                y = self.height - self.initial_bottom - height
-            elif key == "matrix":
-                x = (self.width - width) / 2.0
-                y = self.initial_top + 84.0
-            elif key == "battery":
-                x = (self.width - width) / 2.0
-                y = (self.height - height) / 2.0 - 150.0
-            elif key == "youtube":
-                x = (self.width - width) / 2.0
-                y = (self.height - height) / 2.0 + 150.0
-            elif key == "todo":
-                x = self.initial_left
-                y = self.initial_top + 320.0
+            if key in layout:
+                x, y = layout[key]
             else:
                 x = (self.width - width) / 2.0
                 y = (self.height - height) / 2.0
@@ -9080,6 +10771,10 @@ class WidgetsApp:
         youtube = YouTubeCard(self, monitor)
         todo = TodoCard(self, monitor)
         clock = ClockCard(self, monitor)
+        network = NetworkCard(self, monitor)
+        media = MediaCard(self, monitor)
+        pomodoro = PomodoroCard(self, monitor)
+        mixer = MixerCard(self, monitor)
         self.records[key] = {
             "weather": weather,
             "status": status,
@@ -9093,6 +10788,10 @@ class WidgetsApp:
             "youtube": youtube,
             "todo": todo,
             "clock": clock,
+            "network": network,
+            "media": media,
+            "pomodoro": pomodoro,
+            "mixer": mixer,
         }
         weather.update(self.weather.entries)
         if self.stats is not None:
@@ -9117,6 +10816,10 @@ class WidgetsApp:
             ("youtube", youtube),
             ("todo", todo),
             ("clock", clock),
+            ("network", network),
+            ("media", media),
+            ("pomodoro", pomodoro),
+            ("mixer", mixer),
         ):
             bubble = field.add_bubble(card_key, card)
             attach_bubble_drag(card, field, bubble)
@@ -9294,6 +10997,21 @@ class WidgetsApp:
             self.battery.sample()
         if self._widget_visible("youtube"):
             self.youtube.refresh()
+        if self._widget_visible("network"):
+            for record in self.records.values():
+                card = record.get("network")
+                if card is not None:
+                    card.sample_now()
+        if self._widget_visible("media"):
+            for record in self.records.values():
+                card = record.get("media")
+                if card is not None:
+                    card.request_refresh()
+        if self._widget_visible("mixer"):
+            for record in self.records.values():
+                card = record.get("mixer")
+                if card is not None:
+                    card.request_refresh()
 
     def set_matrix_size(self, width, height, persist: bool = True):
         try:
@@ -9354,6 +11072,26 @@ class WidgetsApp:
                     card.reset_rain()
         elif key == "todo":
             self.reload_todos()
+        elif key == "network":
+            for record in self.records.values():
+                card = record.get("network")
+                if card is not None:
+                    card.sample_now()
+        elif key == "media":
+            for record in self.records.values():
+                card = record.get("media")
+                if card is not None:
+                    card.request_refresh()
+        elif key == "pomodoro":
+            for record in self.records.values():
+                card = record.get("pomodoro")
+                if card is not None:
+                    card.reset_timer()
+        elif key == "mixer":
+            for record in self.records.values():
+                card = record.get("mixer")
+                if card is not None:
+                    card.request_refresh()
         else:
             return
         LOGGER.info("Requested update for %s widget", key)
@@ -10123,8 +11861,8 @@ class WidgetsApp:
         return bool(self.config.get("bubbles_enabled", True))
 
     def _create_controls(self, monitor, key: str):
-        window = create_top_center_window(
-            monitor, "omarchy-widget-controls", 210, 34
+        window = create_bottom_center_window(
+            monitor, "omarchy-widget-controls", 210, 20
         )
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         box.get_style_context().add_class("widget-controls")
@@ -11864,6 +13602,9 @@ class WidgetsApp:
             battery = record.get("battery")
             if battery is not None:
                 battery.chart.queue_draw()
+            network = record.get("network")
+            if network is not None:
+                network.chart.queue_draw()
             matrix = record.get("matrix")
             if matrix is not None:
                 matrix.canvas.queue_draw()

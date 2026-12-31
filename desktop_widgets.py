@@ -79,6 +79,7 @@ CACHE_DIR = Path.home() / ".cache" / "omarchy-desktop-widgets"
 WEATHER_CACHE_PATH = CACHE_DIR / "weather.json"
 CURRENCY_CACHE_PATH = CACHE_DIR / "currency.json"
 DISK_CACHE_PATH = CACHE_DIR / "disk.json"
+UPDATES_CACHE_PATH = CACHE_DIR / "updates.json"
 DEEPSEEK_STATE_PATH = Path.home() / ".cache" / "deepseek-usage" / "state.json"
 BATTERY_HISTORY_PATH = CACHE_DIR / "battery-history.json"
 CONTROL_SOCKET_PATH = CACHE_DIR / "control.sock"
@@ -115,6 +116,10 @@ WIDGET_OPTIONS = (
     ("pomodoro", "Pomodoro"),
     ("mixer", "System Mixer"),
     ("notes", "Notes"),
+    ("touch", "Touchscreen"),
+    ("sensors", "Thermal Sensors"),
+    ("stopwatch", "Stopwatch"),
+    ("updates", "System Updates"),
 )
 
 CUSTOM_APP_FILES = (
@@ -309,6 +314,10 @@ WIDGET_HAS_FOOTER = {
     "pomodoro",
     "mixer",
     "notes",
+    "touch",
+    "sensors",
+    "stopwatch",
+    "updates",
 }
 WIDGET_ACCENT_OPTIONS = CLOCK_COLOR_OPTIONS
 WIDGET_ACCENT_VALUES = CLOCK_COLOR_VALUES
@@ -317,6 +326,7 @@ WIDGET_CUSTOM_NUMERIC_OPTIONS = (
     ("widget_scale", "Scale", 0.65, 1.8, 0.01, 2, "%"),
     ("widget_width_scale", "Width", 0.65, 2.4, 0.01, 2, "%"),
     ("widget_opacity", "Opacity", 0.1, 1.0, 0.01, 2, "%"),
+    ("widget_font_scale", "Font scale", 0.70, 1.60, 0.01, 2, "%"),
     (
         "widget_bg_opacity",
         "Card background",
@@ -326,6 +336,8 @@ WIDGET_CUSTOM_NUMERIC_OPTIONS = (
         2,
         "%",
     ),
+    ("widget_padding", "Padding", 0.50, 2.00, 0.01, 2, "%"),
+    ("widget_border_width", "Border width", 0.0, 4.0, 0.5, 1, " px"),
     ("widget_radius", "Corner radius", 0.0, 40.0, 1.0, 0, "px"),
 )
 WIDGET_CUSTOM_NUMERIC_MAP = {
@@ -341,7 +353,14 @@ WIDGET_CUSTOM_MAP_DEFAULTS = {
         key: 1.0 for key, _label in WIDGET_OPTIONS
     },
     "widget_opacity": {key: 1.0 for key, _label in WIDGET_OPTIONS},
+    "widget_font_scale": {
+        key: 1.0 for key, _label in WIDGET_OPTIONS
+    },
     "widget_bg_opacity": {key: 1.0 for key, _label in WIDGET_OPTIONS},
+    "widget_padding": {key: 1.0 for key, _label in WIDGET_OPTIONS},
+    "widget_border_width": {
+        key: 1.0 for key, _label in WIDGET_OPTIONS
+    },
     "widget_radius": dict(WIDGET_CUSTOM_RADIUS_DEFAULTS),
 }
 WIDGET_CUSTOM_BOOL_OPTIONS = (
@@ -368,12 +387,16 @@ WIDGET_SPECIFIC_BOOL_OPTIONS = (
     "disk_show_pie",
     "disk_show_files",
     "calendar_show_controls",
+    "calendar_show_priority",
     "battery_show_chart",
     "battery_show_details",
     "battery_chart_fill",
     "youtube_show_options",
     "youtube_show_destination",
     "todo_show_completed",
+    "todo_show_priority",
+    "todo_show_due",
+    "todo_sort_priority",
     "network_show_graph",
     "network_show_wifi",
     "network_show_ip",
@@ -387,6 +410,20 @@ WIDGET_SPECIFIC_BOOL_OPTIONS = (
     "notes_show_graph",
     "notes_show_sidebar",
     "notes_show_unresolved",
+    "touch_show_status",
+    "touch_show_device",
+    "touch_show_hint",
+    "sensors_show_gpu",
+    "sensors_show_storage",
+    "sensors_show_wifi",
+    "sensors_show_fans",
+    "sensors_show_details",
+    "stopwatch_show_status",
+    "stopwatch_show_laps",
+    "stopwatch_show_milliseconds",
+    "updates_show_packages",
+    "updates_show_omarchy",
+    "updates_show_versions",
 )
 WIDGET_SPECIFIC_BOOL_DEFAULTS = {
     key: True for key in WIDGET_SPECIFIC_BOOL_OPTIONS
@@ -405,6 +442,8 @@ WIDGET_SPECIFIC_NUMERIC_OPTIONS = (
     ("deepseek_window_hours", "Usage window", 1, 168, 1, 0, 24, " h"),
     ("disk_top_files", "Largest files", 1, 15, 1, 0, 8, " files"),
     ("notes_graph_height", "Graph height", 80, 260, 5, 0, 150, " px"),
+    ("stopwatch_max_laps", "Visible laps", 1, 8, 1, 0, 3, " laps"),
+    ("updates_max_packages", "Visible packages", 1, 12, 1, 0, 5, " rows"),
     ("pomodoro_focus_minutes", "Focus minutes", 5, 120, 1, 0, 25, " min"),
     ("pomodoro_break_minutes", "Short break", 1, 60, 1, 0, 5, " min"),
     ("pomodoro_long_break_minutes", "Long break", 1, 90, 1, 0, 15, " min"),
@@ -435,12 +474,16 @@ WIDGET_SPECIFIC_BOOL_LABELS = {
     "disk_show_pie": "Show usage pie",
     "disk_show_files": "Show biggest files",
     "calendar_show_controls": "Show navigation",
+    "calendar_show_priority": "Show priority outlines",
     "battery_show_chart": "Show drain chart",
     "battery_show_details": "Show metric details",
     "battery_chart_fill": "Fill chart area",
     "youtube_show_options": "Show download options",
     "youtube_show_destination": "Show destination path",
     "todo_show_completed": "Show completed tasks",
+    "todo_show_priority": "Show priority controls",
+    "todo_show_due": "Show due date controls",
+    "todo_sort_priority": "Sort by priority",
     "network_show_graph": "Show traffic graph",
     "network_show_wifi": "Show Wi-Fi details",
     "network_show_ip": "Show IP address",
@@ -454,6 +497,20 @@ WIDGET_SPECIFIC_BOOL_LABELS = {
     "notes_show_graph": "Show link graph",
     "notes_show_sidebar": "Show note sidebar",
     "notes_show_unresolved": "Show unresolved links",
+    "touch_show_status": "Show touch status",
+    "touch_show_device": "Show device name",
+    "touch_show_hint": "Show hint",
+    "sensors_show_gpu": "Show GPU temperature",
+    "sensors_show_storage": "Show storage temperature",
+    "sensors_show_wifi": "Show Wi-Fi temperature",
+    "sensors_show_fans": "Show fan speeds",
+    "sensors_show_details": "Show sensor details",
+    "stopwatch_show_status": "Show run status",
+    "stopwatch_show_laps": "Show laps",
+    "stopwatch_show_milliseconds": "Show centiseconds",
+    "updates_show_packages": "Show package list",
+    "updates_show_omarchy": "Show Omarchy update status",
+    "updates_show_versions": "Show old and new versions",
 }
 WIDGET_SPECIFIC_CHOICE_LABELS = {
     "battery_history_interval": "History interval",
@@ -476,6 +533,10 @@ WIDGET_PICKER_LABELS = {
     "pomodoro": "Pomodoro",
     "mixer": "Mixer",
     "notes": "Notes",
+    "touch": "Touchscreen",
+    "sensors": "Sensors",
+    "stopwatch": "Stopwatch",
+    "updates": "Updates",
 }
 WIDGET_SPECIFIC_BY_WIDGET = {
     "weather": (
@@ -507,6 +568,7 @@ WIDGET_SPECIFIC_BY_WIDGET = {
     ),
     "calendar": (
         "calendar_show_controls",
+        "calendar_show_priority",
     ),
     "matrix": (),
     "battery": (
@@ -521,6 +583,9 @@ WIDGET_SPECIFIC_BY_WIDGET = {
     ),
     "todo": (
         "todo_show_completed",
+        "todo_show_priority",
+        "todo_show_due",
+        "todo_sort_priority",
         "todo_visible_rows",
     ),
     "clock": (),
@@ -551,6 +616,30 @@ WIDGET_SPECIFIC_BY_WIDGET = {
         "notes_show_sidebar",
         "notes_show_unresolved",
         "notes_graph_height",
+    ),
+    "touch": (
+        "touch_show_status",
+        "touch_show_device",
+        "touch_show_hint",
+    ),
+    "sensors": (
+        "sensors_show_gpu",
+        "sensors_show_storage",
+        "sensors_show_wifi",
+        "sensors_show_fans",
+        "sensors_show_details",
+    ),
+    "stopwatch": (
+        "stopwatch_show_status",
+        "stopwatch_show_laps",
+        "stopwatch_show_milliseconds",
+        "stopwatch_max_laps",
+    ),
+    "updates": (
+        "updates_show_packages",
+        "updates_show_omarchy",
+        "updates_show_versions",
+        "updates_max_packages",
     ),
 }
 
@@ -606,8 +695,17 @@ DEFAULT_CONFIG = {
     "widget_opacity": dict(
         WIDGET_CUSTOM_MAP_DEFAULTS["widget_opacity"]
     ),
+    "widget_font_scale": dict(
+        WIDGET_CUSTOM_MAP_DEFAULTS["widget_font_scale"]
+    ),
     "widget_bg_opacity": dict(
         WIDGET_CUSTOM_MAP_DEFAULTS["widget_bg_opacity"]
+    ),
+    "widget_padding": dict(
+        WIDGET_CUSTOM_MAP_DEFAULTS["widget_padding"]
+    ),
+    "widget_border_width": dict(
+        WIDGET_CUSTOM_MAP_DEFAULTS["widget_border_width"]
     ),
     "widget_radius": dict(
         WIDGET_CUSTOM_MAP_DEFAULTS["widget_radius"]
@@ -624,6 +722,10 @@ DEFAULT_CONFIG = {
     "apps_columns": 3,
     "todo_visible_rows": 8,
     "notes_graph_height": 150,
+    "touch_enabled": True,
+    "updates_refresh_seconds": 1800,
+    "stopwatch_max_laps": 3,
+    "updates_max_packages": 5,
     "pomodoro_focus_minutes": 25,
     "pomodoro_break_minutes": 5,
     "pomodoro_long_break_minutes": 15,
@@ -1095,6 +1197,13 @@ def load_config() -> dict:
         control_position = CONTROL_BAR_POSITION_DEFAULT
     config["widget_controls_position"] = control_position
     config["active_preset"] = str(config.get("active_preset") or "")
+    config["touch_enabled"] = bool(config.get("touch_enabled", True))
+    try:
+        config["updates_refresh_seconds"] = max(
+            300, int(config.get("updates_refresh_seconds", 1800))
+        )
+    except (TypeError, ValueError):
+        config["updates_refresh_seconds"] = 1800
     return config
 
 
@@ -3803,6 +3912,68 @@ window, window.background {{
     background-color: {_rgba(accent, 0.34 * opacity)};
     color: {_rgba(foreground, 0.98 * opacity)};
 }}
+.touch-state {{
+    color: {_rgba(accent, 0.98 * opacity)};
+    font-size: 24px;
+    font-weight: bold;
+}}
+.touch-state.off {{
+    color: {_rgba(color1, 0.98 * opacity)};
+}}
+.touch-device {{
+    color: {_rgba(foreground, 0.68 * opacity)};
+    font-size: 11px;
+}}
+.touch-toggle {{
+    background-color: transparent;
+    background-image: none;
+    border: 1px solid {_rgba(accent, 0.52 * opacity)};
+    border-radius: 8px;
+    box-shadow: none;
+    text-shadow: none;
+    color: {_rgba(accent, 0.96 * opacity)};
+    font-size: 12px;
+    font-weight: bold;
+    min-height: 0;
+    padding: 6px 10px;
+}}
+.touch-toggle:hover {{
+    background-color: {_rgba(accent, 0.12 * opacity)};
+}}
+.touch-toggle.off {{
+    border-color: {_rgba(color1, 0.52 * opacity)};
+    color: {_rgba(color1, 0.96 * opacity)};
+}}
+.touch-toggle.off:hover {{
+    background-color: {_rgba(color1, 0.12 * opacity)};
+}}
+.stopwatch-time {{
+    color: {_rgba(accent, 0.98 * opacity)};
+    font-size: 42px;
+    font-weight: bold;
+}}
+.stopwatch-status {{
+    color: {_rgba(foreground, 0.68 * opacity)};
+    font-size: 12px;
+    font-weight: bold;
+}}
+.stopwatch-laps {{
+    color: {_rgba(foreground, 0.62 * opacity)};
+    font-size: 11px;
+}}
+.updates-count {{
+    color: {_rgba(accent, 0.98 * opacity)};
+    font-size: 36px;
+    font-weight: bold;
+}}
+.updates-status {{
+    color: {_rgba(foreground, 0.80 * opacity)};
+    font-size: 14px;
+}}
+.updates-list {{
+    color: {_rgba(foreground, 0.62 * opacity)};
+    font-size: 11px;
+}}
 .state-btn {{
     background-color: transparent;
     background-image: none;
@@ -4098,6 +4269,15 @@ WIDGET_FONT_BASE_SIZES = {
     "notes-title-entry": 16.0,
     "notes-row-title": 12.0,
     "notes-textview": 13.0,
+    "touch-state": 24.0,
+    "touch-device": 11.0,
+    "touch-toggle": 12.0,
+    "stopwatch-time": 42.0,
+    "stopwatch-status": 12.0,
+    "stopwatch-laps": 11.0,
+    "updates-count": 36.0,
+    "updates-status": 14.0,
+    "updates-list": 11.0,
 }
 WIDGET_ACCENT_TEXT_CLASSES = (
     "title",
@@ -4111,6 +4291,10 @@ WIDGET_ACCENT_TEXT_CLASSES = (
     "pomodoro-time",
     "pomodoro-phase",
     "mixer-value",
+    "stopwatch-time",
+    "stopwatch-status",
+    "updates-count",
+    "updates-status",
 )
 
 
@@ -4137,6 +4321,15 @@ def build_widget_custom_css(
         scale = float(
             config.get("widget_scale", {}).get(widget_key, 1.0)
         )
+        font_scale = float(
+            config.get("widget_font_scale", {}).get(widget_key, 1.0)
+        )
+        padding_scale = float(
+            config.get("widget_padding", {}).get(widget_key, 1.0)
+        )
+        border_width = float(
+            config.get("widget_border_width", {}).get(widget_key, 1.0)
+        )
         radius = float(
             config.get("widget_radius", {}).get(widget_key, 22.0)
         )
@@ -4151,8 +4344,8 @@ def build_widget_custom_css(
                 0.88 * opacity * background_factor,
             )
             root_border = _rgba(accent, 0.35 * opacity)
-            vertical = 10.0 * scale
-            horizontal = 14.0 * scale
+            vertical = 10.0 * scale * padding_scale
+            horizontal = 14.0 * scale * padding_scale
         elif widget_key == "clock":
             root_selector = ".card.widget-clock"
             root_background = _rgba(
@@ -4160,8 +4353,8 @@ def build_widget_custom_css(
                 0.55 * opacity * background_factor,
             )
             root_border = _rgba(foreground, 0.18 * opacity)
-            vertical = 18.0 * scale
-            horizontal = 24.0 * scale
+            vertical = 18.0 * scale * padding_scale
+            horizontal = 24.0 * scale * padding_scale
         else:
             root_selector = f".card.widget-{widget_key}"
             root_background = _rgba(
@@ -4169,21 +4362,22 @@ def build_widget_custom_css(
                 0.55 * opacity * background_factor,
             )
             root_border = _rgba(accent, 0.26 * opacity)
-            vertical = 18.0 * scale
-            horizontal = 24.0 * scale
+            vertical = 18.0 * scale * padding_scale
+            horizontal = 24.0 * scale * padding_scale
         blocks.append(
             f"{root_selector} {{\n"
             f"    background-color: {root_background};\n"
             f"    border-radius: {radius:.1f}px;\n"
             f"    border-color: {root_border};\n"
+            f"    border-width: {border_width:.2f}px;\n"
             f"    padding: {vertical:.2f}px {horizontal:.2f}px;\n"
             "}"
         )
-        if scale != 1.0:
+        if scale != 1.0 or font_scale != 1.0:
             for css_class, base_size in WIDGET_FONT_BASE_SIZES.items():
                 blocks.append(
                     f".widget-{widget_key} .{css_class} {{\n"
-                    f"    font-size: {base_size * scale:.2f}px;\n"
+                    f"    font-size: {base_size * scale * font_scale:.2f}px;\n"
                     "}"
                 )
         if widget_key not in ("matrix", "clock") and (
@@ -5519,19 +5713,20 @@ class CalendarCard(CardCustomizationMixin):
         for child in self.day_grid.get_children():
             self.day_grid.remove(child)
         high_priority_dates = {}
-        for item in getattr(self.app, "todos", []):
-            if item.get("done") or item.get("priority") != "high":
-                continue
-            due_text = str(item.get("due") or "").strip()
-            if not due_text:
-                continue
-            try:
-                due_date = datetime.date.fromisoformat(due_text)
-            except ValueError:
-                continue
-            high_priority_dates.setdefault(due_date, []).append(
-                str(item.get("text") or "Task")
-            )
+        if bool(self.app.config.get("calendar_show_priority", True)):
+            for item in getattr(self.app, "todos", []):
+                if item.get("done") or item.get("priority") != "high":
+                    continue
+                due_text = str(item.get("due") or "").strip()
+                if not due_text:
+                    continue
+                try:
+                    due_date = datetime.date.fromisoformat(due_text)
+                except ValueError:
+                    continue
+                high_priority_dates.setdefault(due_date, []).append(
+                    str(item.get("text") or "Task")
+                )
         first = datetime.date(self.view_year, self.view_month, 1)
         start = first - datetime.timedelta(days=first.weekday())
         for index in range(42):
@@ -6132,11 +6327,30 @@ class TodoCard(CardCustomizationMixin):
                 self.app.config.get("todo_show_completed", True)
             )
             self._rendered_show_completed = show_completed
+            show_priority = bool(
+                self.app.config.get("todo_show_priority", True)
+            )
+            show_due = bool(
+                self.app.config.get("todo_show_due", True)
+            )
+            sort_priority = bool(
+                self.app.config.get("todo_sort_priority", True)
+            )
             visible_todos = [
                 item
                 for item in todos
                 if show_completed or not item.get("done", False)
             ]
+            if sort_priority:
+                rank = {"high": 0, "medium": 1, "low": 2, "none": 3}
+                visible_todos.sort(
+                    key=lambda item: (
+                        1 if item.get("done") else 0,
+                        rank.get(str(item.get("priority") or "none"), 3),
+                        str(item.get("due") or "9999-99-99"),
+                        int(item.get("id", 0)),
+                    )
+                )
             for item in visible_todos:
                 todo_id = item["id"]
                 done = bool(item.get("done", False))
@@ -6168,44 +6382,54 @@ class TodoCard(CardCustomizationMixin):
                 entry.connect(
                     "activate", self._on_todo_entry_activate, todo_id
                 )
-                priority = str(item.get("priority") or "none")
-                if priority not in TODO_PRIORITY_VALUES:
-                    priority = "none"
-                priority_button = Gtk.Button(
-                    label=TODO_PRIORITY_LABELS.get(priority, "NONE")
-                )
-                priority_button.set_relief(Gtk.ReliefStyle.NONE)
-                priority_button.set_can_focus(False)
-                priority_button.set_focus_on_click(False)
-                priority_button.set_tooltip_text(
-                    "Cycle task priority (" + priority + ")"
-                )
-                priority_button.get_style_context().add_class("range-btn")
-                priority_button.get_style_context().add_class(
-                    f"todo-priority-{priority}"
-                )
-                priority_button.connect(
-                    "clicked", self._on_todo_priority_clicked, todo_id
-                )
-                due_entry = Gtk.Entry()
-                due_entry.set_text(str(item.get("due") or ""))
-                due_entry.set_placeholder_text("Due date")
-                due_entry.set_max_length(10)
-                due_entry.set_width_chars(10)
-                due_entry.set_tooltip_text("Due date (YYYY-MM-DD)")
-                due_entry.get_style_context().add_class("todo-entry")
-                due_entry.get_style_context().add_class("todo-date-entry")
-                due_entry.connect(
-                    "activate", self._on_todo_due_activate, todo_id
-                )
-                due_entry.connect(
-                    "key-press-event",
-                    self._on_todo_due_key_press,
-                    todo_id,
-                )
-                due_entry.connect(
-                    "focus-out-event", self._on_todo_due_focus_out, todo_id
-                )
+                priority_button = None
+                if show_priority:
+                    priority = str(item.get("priority") or "none")
+                    if priority not in TODO_PRIORITY_VALUES:
+                        priority = "none"
+                    priority_button = Gtk.Button(
+                        label=TODO_PRIORITY_LABELS.get(priority, "NONE")
+                    )
+                    priority_button.set_relief(Gtk.ReliefStyle.NONE)
+                    priority_button.set_can_focus(False)
+                    priority_button.set_focus_on_click(False)
+                    priority_button.set_tooltip_text(
+                        "Cycle task priority (" + priority + ")"
+                    )
+                    priority_button.get_style_context().add_class(
+                        "range-btn"
+                    )
+                    priority_button.get_style_context().add_class(
+                        f"todo-priority-{priority}"
+                    )
+                    priority_button.connect(
+                        "clicked", self._on_todo_priority_clicked, todo_id
+                    )
+                due_entry = None
+                if show_due:
+                    due_entry = Gtk.Entry()
+                    due_entry.set_text(str(item.get("due") or ""))
+                    due_entry.set_placeholder_text("Due date")
+                    due_entry.set_max_length(10)
+                    due_entry.set_width_chars(10)
+                    due_entry.set_tooltip_text("Due date (YYYY-MM-DD)")
+                    due_entry.get_style_context().add_class("todo-entry")
+                    due_entry.get_style_context().add_class(
+                        "todo-date-entry"
+                    )
+                    due_entry.connect(
+                        "activate", self._on_todo_due_activate, todo_id
+                    )
+                    due_entry.connect(
+                        "key-press-event",
+                        self._on_todo_due_key_press,
+                        todo_id,
+                    )
+                    due_entry.connect(
+                        "focus-out-event",
+                        self._on_todo_due_focus_out,
+                        todo_id,
+                    )
                 delete = Gtk.Button()
                 delete.set_relief(Gtk.ReliefStyle.NONE)
                 delete.set_can_focus(False)
@@ -6223,8 +6447,10 @@ class TodoCard(CardCustomizationMixin):
                 )
                 row.pack_start(check, False, False, 0)
                 row.pack_start(entry, True, True, 0)
-                row.pack_start(priority_button, False, False, 0)
-                row.pack_start(due_entry, False, False, 0)
+                if priority_button is not None:
+                    row.pack_start(priority_button, False, False, 0)
+                if due_entry is not None:
+                    row.pack_start(due_entry, False, False, 0)
                 row.pack_end(delete, False, False, 0)
                 self.rows_box.pack_start(row, False, False, 0)
             if visible_todos:
@@ -6430,7 +6656,7 @@ class NotesCard(CardCustomizationMixin):
         self.list_scroll.set_policy(
             Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC
         )
-        self.list_scroll.set_max_content_height(210)
+        self.list_scroll.set_max_content_height(180)
         self.list_scroll.set_propagate_natural_height(True)
         self.list_scroll.get_style_context().add_class(
             "notes-list-scroll"
@@ -6526,7 +6752,7 @@ class NotesCard(CardCustomizationMixin):
             max(120, int(round(190.0 * scale)))
         )
         self.list_scroll.set_max_content_height(
-            max(80, int(round(210.0 * scale)))
+            max(80, int(round(180.0 * scale)))
         )
         self._update_graph()
         self.window.queue_resize()
@@ -9949,15 +10175,15 @@ class MediaCard(CardCustomizationMixin):
 
         self.title_label = make_label("No active media", "media-title")
         self.title_label.set_ellipsize(Pango.EllipsizeMode.END)
-        self.title_label.set_max_width_chars(42)
+        self.title_label.set_max_width_chars(36)
         main_box.pack_start(self.title_label, False, False, 0)
         self.artist_label = make_label("", "media-artist")
         self.artist_label.set_ellipsize(Pango.EllipsizeMode.END)
-        self.artist_label.set_max_width_chars(42)
+        self.artist_label.set_max_width_chars(36)
         main_box.pack_start(self.artist_label, False, False, 0)
         self.album_label = make_label("", "media-album")
         self.album_label.set_ellipsize(Pango.EllipsizeMode.END)
-        self.album_label.set_max_width_chars(42)
+        self.album_label.set_max_width_chars(36)
         main_box.pack_start(self.album_label, False, False, 0)
         self.status_label = make_label(
             "Waiting for a player", "media-status"
@@ -10854,6 +11080,1036 @@ class MixerCard(CardCustomizationMixin):
         self.window.destroy()
 
 
+class TouchCard(CardCustomizationMixin):
+    TOUCH_OPTION = "input:touchdevice:enabled"
+
+    def __init__(self, app, monitor):
+        self.app = app
+        self.monitor = monitor
+        self.enabled = bool(app.config.get("touch_enabled", True))
+        self.available = True
+        self.device_name = ""
+        self._timer_id = None
+        self._destroyed = False
+        self.window = create_layer_window(
+            monitor, "omarchy-touch-widget", 470, {}, {}
+        )
+        main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        main_box.get_style_context().add_class("card")
+
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.header = header
+        title = make_label("TOUCHSCREEN", "title")
+        title.set_hexpand(True)
+        header.pack_start(title, True, True, 0)
+        header.pack_end(
+            make_update_button(
+                lambda: self.app.refresh_widget("touch"),
+                "Refresh touchscreen state",
+            ),
+            False,
+            False,
+            0,
+        )
+        header.pack_end(
+            make_gear_button(
+                self._on_card_settings_clicked,
+                "Touchscreen settings",
+            ),
+            False,
+            False,
+            0,
+        )
+        main_box.pack_start(header, False, False, 0)
+
+        self.state_label = make_label("ON", "touch-state")
+        main_box.pack_start(self.state_label, False, False, 0)
+        self.device_label = make_label(
+            "Touchscreen input", "touch-device"
+        )
+        self.device_label.set_ellipsize(Pango.EllipsizeMode.END)
+        self.device_label.set_max_width_chars(54)
+        main_box.pack_start(self.device_label, False, False, 0)
+
+        self.toggle_button = Gtk.Button(label="Turn Off")
+        self.toggle_button.set_relief(Gtk.ReliefStyle.NONE)
+        self.toggle_button.set_can_focus(False)
+        self.toggle_button.set_focus_on_click(False)
+        self.toggle_button.get_style_context().add_class(
+            "touch-toggle"
+        )
+        self.toggle_button.connect(
+            "clicked", self._on_toggle_clicked
+        )
+        main_box.pack_start(self.toggle_button, False, False, 0)
+
+        self.hint_label = make_label(
+            "Turns touchscreen input on or off in Hyprland", "footer"
+        )
+        main_box.pack_start(self.hint_label, False, False, 0)
+        self.footer = make_label(
+            "Hyprland input:touchdevice:enabled", "footer"
+        )
+        main_box.pack_start(self.footer, False, False, 0)
+
+        self.setup_card_shell("touch", main_box, 470)
+        if not getattr(self.app, "_touch_state_restored", False):
+            self.app._touch_state_restored = True
+            desired = bool(self.app.config.get("touch_enabled", True))
+            self._apply_touch_state(desired, persist=False)
+        self.refresh()
+        self._timer_id = GLib.timeout_add(2500, self._on_timer)
+
+    def _read_touch_enabled(self):
+        text = hyprland_request(
+            "j/getoption " + self.TOUCH_OPTION
+        )
+        if not text:
+            return None
+        try:
+            data = json.loads(text)
+        except (TypeError, ValueError):
+            return None
+        value = data.get("bool")
+        if isinstance(value, bool):
+            return value
+        return None
+
+    def _refresh_device_names(self):
+        text = hyprland_request("j/devices")
+        if not text:
+            return
+        try:
+            data = json.loads(text)
+        except (TypeError, ValueError):
+            return
+        names = []
+        for item in data.get("touch") or []:
+            if isinstance(item, dict):
+                name = str(item.get("name") or "").strip()
+                if name:
+                    names.append(name)
+        self.device_name = " · ".join(names)
+
+    def _apply_touch_state(self, enabled, persist=True):
+        desired = "true" if enabled else "false"
+        response = hyprland_request(
+            "keyword " + self.TOUCH_OPTION + " " + desired
+        )
+        if not response or "unknown request" in response:
+            response = hyprland_request(
+                "eval hl.config({ input = { touchdevice = { enabled = "
+                + desired
+                + " } } })"
+            )
+        actual = self._read_touch_enabled()
+        if response is None or actual is None:
+            self.available = False
+            self._render()
+            return False
+        self.available = True
+        self.enabled = bool(actual)
+        if bool(self.app.config.get("touch_enabled", True)) != self.enabled:
+            self.app.config["touch_enabled"] = self.enabled
+            if persist:
+                self.app._schedule_save_config()
+        self._render()
+        return True
+
+    def refresh(self):
+        actual = self._read_touch_enabled()
+        if actual is None:
+            self.available = False
+        else:
+            self.available = True
+            if actual != self.enabled:
+                self.enabled = bool(actual)
+                if bool(self.app.config.get("touch_enabled", True)) != self.enabled:
+                    self.app.config["touch_enabled"] = self.enabled
+                    self.app._schedule_save_config()
+        if not self.device_name:
+            self._refresh_device_names()
+        self._render()
+
+    def _render(self):
+        if not self.available:
+            self.state_label.set_text("UNAVAILABLE")
+            self.state_label.get_style_context().add_class("off")
+            self.toggle_button.set_label("Unavailable")
+            self.toggle_button.set_sensitive(False)
+            self.toggle_button.get_style_context().add_class("off")
+            self.device_label.set_text("Touchscreen input")
+            return
+        enabled = bool(self.enabled)
+        self.state_label.set_text("ON" if enabled else "OFF")
+        context = self.state_label.get_style_context()
+        if enabled:
+            context.remove_class("off")
+        else:
+            context.add_class("off")
+        self.toggle_button.set_label(
+            "Turn Off" if enabled else "Turn On"
+        )
+        self.toggle_button.set_sensitive(True)
+        button_context = self.toggle_button.get_style_context()
+        if enabled:
+            button_context.remove_class("off")
+        else:
+            button_context.add_class("off")
+        self.device_label.set_text(
+            self.device_name or "Touchscreen input"
+        )
+
+    def apply_widget_options(self, _width, _scale):
+        self.state_label.set_visible(
+            bool(self.app.config.get("touch_show_status", True))
+        )
+        self.device_label.set_visible(
+            bool(self.app.config.get("touch_show_device", True))
+        )
+        self.hint_label.set_visible(
+            bool(self.app.config.get("touch_show_hint", True))
+        )
+
+    def _on_toggle_clicked(self, _button):
+        self._apply_touch_state(not self.enabled, persist=True)
+
+    def _on_timer(self):
+        if self._destroyed:
+            return False
+        if _widget_card_active(self, "touch"):
+            self.refresh()
+        return True
+
+    def destroy(self):
+        self._destroyed = True
+        if self._timer_id is not None:
+            try:
+                GLib.source_remove(self._timer_id)
+            except Exception:
+                pass
+            self._timer_id = None
+        self.window.destroy()
+
+
+class SensorsCard(CardCustomizationMixin):
+    ROWS = (
+        ("GPU", "gpu"),
+        ("STORAGE", "storage"),
+        ("WIFI", "wifi"),
+        ("FANS", "fans"),
+    )
+
+    def __init__(self, app, monitor):
+        self.app = app
+        self.monitor = monitor
+        self.data = {}
+        self._fetching = False
+        self._destroyed = False
+        self._timer_id = None
+        self.window = create_layer_window(
+            monitor, "omarchy-sensors-widget", 600, {}, {}
+        )
+        main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        main_box.get_style_context().add_class("card")
+
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.header = header
+        title = make_label("THERMAL SENSORS", "title")
+        title.set_hexpand(True)
+        header.pack_start(title, True, True, 0)
+        header.pack_end(
+            make_update_button(
+                lambda: self.app.refresh_widget("sensors"),
+                "Refresh sensor readings",
+            ),
+            False,
+            False,
+            0,
+        )
+        header.pack_end(
+            make_gear_button(
+                self._on_card_settings_clicked,
+                "Sensors settings",
+            ),
+            False,
+            False,
+            0,
+        )
+        main_box.pack_start(header, False, False, 0)
+
+        summary = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL, spacing=14
+        )
+        self.primary_label = make_label("--", "battery-percent")
+        summary.pack_start(self.primary_label, False, False, 0)
+        status_box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, spacing=1
+        )
+        self.primary_status = make_label(
+            "Reading sensors...", "battery-status"
+        )
+        self.primary_detail = make_label("", "footer")
+        status_box.pack_start(self.primary_status, False, False, 0)
+        status_box.pack_start(self.primary_detail, False, False, 0)
+        summary.pack_start(status_box, True, True, 0)
+        main_box.pack_start(summary, False, False, 0)
+
+        grid = Gtk.Grid(column_spacing=14, row_spacing=4)
+        self.key_labels = {}
+        self.values = {}
+        self.details = {}
+        for row_index, (label_text, key) in enumerate(self.ROWS):
+            key_label = make_label(label_text, "key")
+            value_label = make_label("--", "value")
+            detail_label = make_label("", "metric-detail")
+            self.key_labels[key] = key_label
+            self.values[key] = value_label
+            self.details[key] = detail_label
+            grid.attach(key_label, 0, row_index, 1, 1)
+            grid.attach(value_label, 1, row_index, 1, 1)
+            grid.attach(detail_label, 2, row_index, 1, 1)
+        main_box.pack_start(grid, False, False, 0)
+
+        self.footer = make_label("Reading sensors...", "footer")
+        main_box.pack_start(self.footer, False, False, 0)
+        self.setup_card_shell("sensors", main_box, 600)
+        self.request_refresh()
+        self._timer_id = GLib.timeout_add(2000, self._on_timer)
+
+    def apply_widget_options(self, _width, _scale):
+        visibility = {
+            "gpu": bool(self.app.config.get("sensors_show_gpu", True)),
+            "storage": bool(
+                self.app.config.get("sensors_show_storage", True)
+            ),
+            "wifi": bool(self.app.config.get("sensors_show_wifi", True)),
+            "fans": bool(self.app.config.get("sensors_show_fans", True)),
+        }
+        show_details = bool(
+            self.app.config.get("sensors_show_details", True)
+        )
+        for _label, key in self.ROWS:
+            visible = visibility.get(key, True)
+            self.key_labels[key].set_visible(visible)
+            self.values[key].set_visible(visible)
+            self.details[key].set_visible(visible and show_details)
+
+    def _on_timer(self):
+        if self._destroyed:
+            return False
+        if _widget_card_active(self, "sensors"):
+            self.request_refresh()
+        return True
+
+    def request_refresh(self):
+        if self._fetching or self._destroyed:
+            return
+        self._fetching = True
+        threading.Thread(
+            target=self._fetch_worker,
+            name="sensors-refresh",
+            daemon=True,
+        ).start()
+
+    @staticmethod
+    def _parse_sensors(output):
+        payload = json.loads(output)
+        if not isinstance(payload, dict):
+            return {"ok": False}
+        package_values = []
+        core_values = []
+        gpu_values = []
+        storage_values = []
+        wifi_values = []
+        fans = {}
+        for chip, features in payload.items():
+            if not isinstance(features, dict):
+                continue
+            chip_lower = str(chip).lower()
+            for label, readings in features.items():
+                if not isinstance(readings, dict):
+                    continue
+                label_lower = str(label).lower()
+                for key, value in readings.items():
+                    if not isinstance(value, (int, float)):
+                        continue
+                    if key.startswith("fan") and key.endswith("_input"):
+                        fan_label = str(label)
+                        fans[fan_label] = max(
+                            fans.get(fan_label, 0.0), float(value)
+                        )
+                    elif key.startswith("temp") and key.endswith("_input"):
+                        temp = float(value)
+                        if (
+                            "coretemp" in chip_lower
+                            or "k10temp" in chip_lower
+                            or "zenpower" in chip_lower
+                        ):
+                            if (
+                                "package" in label_lower
+                                or "tctl" in label_lower
+                                or "tccd" in label_lower
+                            ):
+                                package_values.append(temp)
+                            elif (
+                                "core" in label_lower
+                                or "tccd" in label_lower
+                            ):
+                                core_values.append(temp)
+                        elif "thinkpad" in chip_lower:
+                            if label_lower == "cpu":
+                                package_values.append(temp)
+                        elif "nvme" in chip_lower:
+                            if "composite" in label_lower or label_lower.startswith("temp1"):
+                                storage_values.append(temp)
+                        elif (
+                            "gpu" in chip_lower
+                            or "amdgpu" in chip_lower
+                            or "nouveau" in chip_lower
+                            or "nvidia" in chip_lower
+                        ):
+                            gpu_values.append(temp)
+                        elif "iwlwifi" in chip_lower or "wifi" in chip_lower:
+                            wifi_values.append(temp)
+        cpu_package = max(package_values) if package_values else None
+        cpu_peak = max(core_values) if core_values else cpu_package
+        cpu_value = cpu_package
+        if cpu_value is None and core_values:
+            cpu_value = max(core_values)
+        fans_list = [
+            (label, speed)
+            for label, speed in sorted(fans.items())
+        ]
+        ok = any(
+            value is not None
+            for value in (
+                cpu_value,
+                max(gpu_values) if gpu_values else None,
+                max(storage_values) if storage_values else None,
+                max(wifi_values) if wifi_values else None,
+            )
+        ) or bool(fans_list)
+        return {
+            "ok": ok,
+            "cpu": cpu_value,
+            "cpu_peak": cpu_peak,
+            "cpu_cores": len(core_values),
+            "gpu": max(gpu_values) if gpu_values else None,
+            "storage": max(storage_values) if storage_values else None,
+            "wifi": max(wifi_values) if wifi_values else None,
+            "fans": fans_list,
+        }
+
+    def _fetch_worker(self):
+        data = {"ok": False}
+        try:
+            result = subprocess.run(
+                ["sensors", "-j"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            if result.returncode == 0 and result.stdout.strip():
+                data = self._parse_sensors(result.stdout)
+            else:
+                data["error"] = (
+                    " ".join((result.stderr or "").split())
+                    or "sensors returned no data"
+                )
+        except Exception as exc:
+            data["error"] = str(exc)
+        data["updated"] = time.time()
+        if not self._destroyed:
+            GLib.idle_add(self._finish_refresh, data)
+
+    def _finish_refresh(self, data):
+        self._fetching = False
+        if self._destroyed:
+            return False
+        self.update(data)
+        return False
+
+    @staticmethod
+    def _fmt_temp(value):
+        if isinstance(value, (int, float)):
+            return f"{float(value):.0f}°C"
+        return "N/A"
+
+    def update(self, data):
+        self.data = data if isinstance(data, dict) else {}
+        data = self.data
+        if not data.get("ok"):
+            self.primary_label.set_text("--")
+            self.primary_status.set_text("Sensors unavailable")
+            self.primary_detail.set_text("")
+            for key in self.values:
+                self.values[key].set_text("--")
+                self.details[key].set_text("")
+            error = " ".join(str(data.get("error") or "").split())
+            self.footer.set_text(error[:80] or "Could not read sensors")
+            return
+        self.primary_label.set_text(self._fmt_temp(data.get("cpu")))
+        peak = data.get("cpu_peak")
+        cores = int(data.get("cpu_cores") or 0)
+        if cores:
+            detail = f"peak {self._fmt_temp(peak)}"
+            if cores > 1:
+                detail += f" · {cores} cores"
+            self.primary_status.set_text("CPU package")
+            self.primary_detail.set_text(detail)
+        else:
+            self.primary_status.set_text("CPU")
+            self.primary_detail.set_text("")
+        gpu = data.get("gpu")
+        self.values["gpu"].set_text(self._fmt_temp(gpu))
+        self.details["gpu"].set_text(
+            "GPU package" if gpu is not None else "No GPU sensor"
+        )
+        storage = data.get("storage")
+        self.values["storage"].set_text(self._fmt_temp(storage))
+        self.details["storage"].set_text(
+            "NVMe" if storage is not None else "No NVMe sensor"
+        )
+        wifi = data.get("wifi")
+        self.values["wifi"].set_text(self._fmt_temp(wifi))
+        self.details["wifi"].set_text(
+            "Wireless" if wifi is not None else "No Wi-Fi sensor"
+        )
+        fans = data.get("fans") or []
+        if fans:
+            speeds = " / ".join(
+                f"{int(round(speed))}" for _label, speed in fans
+            )
+            self.values["fans"].set_text(speeds + " RPM")
+            self.details["fans"].set_text(
+                " / ".join(str(label) for label, _speed in fans)
+            )
+        else:
+            self.values["fans"].set_text("N/A")
+            self.details["fans"].set_text("No fan sensor")
+        updated = float(data.get("updated") or 0.0)
+        self.footer.set_text(
+            "Updated " + time.strftime("%H:%M:%S", time.localtime(updated))
+            if updated
+            else "Sensor readings"
+        )
+
+    def destroy(self):
+        self._destroyed = True
+        if self._timer_id is not None:
+            try:
+                GLib.source_remove(self._timer_id)
+            except Exception:
+                pass
+            self._timer_id = None
+        self.window.destroy()
+
+
+class StopwatchCard(CardCustomizationMixin):
+    def __init__(self, app, monitor):
+        self.app = app
+        self.monitor = monitor
+        self.elapsed = 0.0
+        self.started_at = None
+        self.running = False
+        self.laps = []
+        self._timer_id = None
+        self._destroyed = False
+        self.window = create_layer_window(
+            monitor, "omarchy-stopwatch-widget", 470, {}, {}
+        )
+        main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        main_box.get_style_context().add_class("card")
+
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.header = header
+        title = make_label("STOPWATCH", "title")
+        title.set_hexpand(True)
+        header.pack_start(title, True, True, 0)
+        header.pack_end(
+            make_update_button(
+                lambda: self.app.refresh_widget("stopwatch"),
+                "Reset stopwatch",
+            ),
+            False,
+            False,
+            0,
+        )
+        header.pack_end(
+            make_gear_button(
+                self._on_card_settings_clicked,
+                "Stopwatch settings",
+            ),
+            False,
+            False,
+            0,
+        )
+        main_box.pack_start(header, False, False, 0)
+
+        self.time_label = make_label("00:00", "stopwatch-time")
+        self.time_label.set_xalign(0.5)
+        main_box.pack_start(self.time_label, True, True, 0)
+        self.status_label = make_label("READY", "stopwatch-status")
+        self.status_label.set_xalign(0.5)
+        main_box.pack_start(self.status_label, True, True, 0)
+
+        controls = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL, spacing=6
+        )
+        self.toggle_button = self._make_button(
+            "START", self._on_toggle_clicked, "Start or stop"
+        )
+        self.lap_button = self._make_button(
+            "LAP", self._on_lap_clicked, "Record a lap"
+        )
+        self.reset_button = self._make_button(
+            "RESET", self._on_reset_clicked, "Reset stopwatch"
+        )
+        controls.pack_start(self.toggle_button, False, False, 0)
+        controls.pack_start(self.lap_button, False, False, 0)
+        controls.pack_start(self.reset_button, False, False, 0)
+        main_box.pack_start(controls, False, False, 0)
+
+        self.laps_label = make_label("No laps yet", "stopwatch-laps")
+        main_box.pack_start(self.laps_label, False, False, 0)
+        self.footer = make_label("0 laps recorded", "footer")
+        main_box.pack_start(self.footer, False, False, 0)
+
+        self.setup_card_shell("stopwatch", main_box, 470)
+        self._update_labels()
+        self._timer_id = GLib.timeout_add(50, self._on_tick)
+
+    def _make_button(self, label, callback, tooltip):
+        button = Gtk.Button(label=label)
+        button.set_relief(Gtk.ReliefStyle.NONE)
+        button.set_can_focus(False)
+        button.set_focus_on_click(False)
+        button.set_tooltip_text(tooltip)
+        button.get_style_context().add_class("range-btn")
+        button.connect("clicked", callback)
+        return button
+
+    def _elapsed_now(self):
+        if self.running and self.started_at is not None:
+            return self.elapsed + (
+                time.monotonic() - self.started_at
+            )
+        return self.elapsed
+
+    def _format_time(self, seconds):
+        total_centis = max(0, int(seconds * 100.0))
+        centis = total_centis % 100
+        whole_seconds = total_centis // 100
+        hours, remainder = divmod(whole_seconds, 3600)
+        minutes, secs = divmod(remainder, 60)
+        show_ms = bool(
+            self.app.config.get(
+                "stopwatch_show_milliseconds", True
+            )
+        )
+        prefix = f"{hours:d}:" if hours else ""
+        if show_ms:
+            return (
+                f"{prefix}{minutes:02d}:{secs:02d}.{centis:02d}"
+            )
+        return f"{prefix}{minutes:02d}:{secs:02d}"
+
+    def _update_labels(self):
+        current = self._elapsed_now()
+        self.time_label.set_text(self._format_time(current))
+        if self.running:
+            status = "RUNNING"
+        elif current > 0.0:
+            status = "PAUSED"
+        else:
+            status = "READY"
+        self.status_label.set_text(status)
+        self.toggle_button.set_label(
+            "STOP" if self.running else "START"
+        )
+        self.lap_button.set_sensitive(current > 0.0)
+        show_laps = bool(
+            self.app.config.get("stopwatch_show_laps", True)
+        )
+        self.laps_label.set_visible(show_laps)
+        if show_laps:
+            try:
+                max_laps = int(
+                    self.app.config.get("stopwatch_max_laps", 3)
+                )
+            except (TypeError, ValueError):
+                max_laps = 3
+            max_laps = max(1, min(8, max_laps))
+            if self.laps:
+                start = max(0, len(self.laps) - max_laps)
+                lines = [
+                    f"LAP {index + 1:02d}   "
+                    f"{self._format_time(self.laps[index])}"
+                    for index in range(start, len(self.laps))
+                ]
+                self.laps_label.set_text("\n".join(lines))
+            else:
+                self.laps_label.set_text("No laps yet")
+        self.footer.set_text(f"{len(self.laps)} laps recorded")
+
+    def apply_widget_options(self, _width, _scale):
+        self.status_label.set_visible(
+            bool(self.app.config.get("stopwatch_show_status", True))
+        )
+        self._update_labels()
+
+    def _on_tick(self):
+        if self._destroyed:
+            return False
+        if self.running:
+            self._update_labels()
+        return True
+
+    def _on_toggle_clicked(self, _button):
+        if self.running:
+            self.elapsed = self._elapsed_now()
+            self.started_at = None
+            self.running = False
+        else:
+            self.started_at = time.monotonic()
+            self.running = True
+        self._update_labels()
+
+    def _on_lap_clicked(self, _button):
+        current = self._elapsed_now()
+        if current > 0.0:
+            self.laps.append(current)
+            if len(self.laps) > 200:
+                self.laps = self.laps[-200:]
+            self._update_labels()
+
+    def _on_reset_clicked(self, _button):
+        self.reset()
+
+    def reset(self):
+        self.elapsed = 0.0
+        self.started_at = None
+        self.running = False
+        self.laps = []
+        self._update_labels()
+
+    def destroy(self):
+        self._destroyed = True
+        if self._timer_id is not None:
+            try:
+                GLib.source_remove(self._timer_id)
+            except Exception:
+                pass
+            self._timer_id = None
+        self.window.destroy()
+
+
+class UpdatesCard(CardCustomizationMixin):
+    def __init__(self, app, monitor):
+        self.app = app
+        self.monitor = monitor
+        self.data = self._load_cache()
+        self._fetching = False
+        self._destroyed = False
+        self._timer_id = None
+        self.window = create_layer_window(
+            monitor, "omarchy-updates-widget", 600, {}, {}
+        )
+        main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        main_box.get_style_context().add_class("card")
+
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.header = header
+        title = make_label("SYSTEM UPDATES", "title")
+        title.set_hexpand(True)
+        header.pack_start(title, True, True, 0)
+        header.pack_end(
+            make_update_button(
+                lambda: self.app.refresh_widget("updates"),
+                "Check for updates",
+            ),
+            False,
+            False,
+            0,
+        )
+        header.pack_end(
+            make_gear_button(
+                self._on_card_settings_clicked,
+                "Updates settings",
+            ),
+            False,
+            False,
+            0,
+        )
+        main_box.pack_start(header, False, False, 0)
+
+        summary = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL, spacing=14
+        )
+        self.count_label = make_label("--", "updates-count")
+        summary.pack_start(self.count_label, False, False, 0)
+        status_box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, spacing=1
+        )
+        self.status_label = make_label(
+            "Checking for updates...", "updates-status"
+        )
+        status_box.pack_start(self.status_label, False, False, 0)
+        summary.pack_start(status_box, True, True, 0)
+        main_box.pack_start(summary, False, False, 0)
+
+        self.packages_label = make_label("", "updates-list")
+        self.packages_label.set_line_wrap(True)
+        self.packages_label.set_max_width_chars(72)
+        main_box.pack_start(self.packages_label, False, False, 0)
+        self.omarchy_label = make_label("", "footer")
+        self.omarchy_label.set_ellipsize(Pango.EllipsizeMode.END)
+        self.omarchy_label.set_max_width_chars(70)
+        main_box.pack_start(self.omarchy_label, False, False, 0)
+        self.footer = make_label("Not checked yet", "footer")
+        main_box.pack_start(self.footer, False, False, 0)
+
+        self.setup_card_shell("updates", main_box, 600)
+        if self.data:
+            self.update(self.data)
+        self._maybe_request_refresh()
+        self._timer_id = GLib.timeout_add_seconds(60, self._on_timer)
+
+    @staticmethod
+    def _load_cache():
+        try:
+            if UPDATES_CACHE_PATH.exists():
+                data = json.loads(UPDATES_CACHE_PATH.read_text())
+                return data if isinstance(data, dict) else {}
+        except Exception:
+            LOGGER.exception("Could not read update cache")
+        return {}
+
+    @staticmethod
+    def _save_cache(data):
+        try:
+            temporary = UPDATES_CACHE_PATH.with_suffix(".tmp")
+            temporary.write_text(
+                json.dumps(data, ensure_ascii=False, indent=2)
+            )
+            os.replace(temporary, UPDATES_CACHE_PATH)
+        except Exception:
+            LOGGER.exception("Could not save update cache")
+
+    def _maybe_request_refresh(self):
+        try:
+            interval = max(
+                300,
+                int(
+                    self.app.config.get(
+                        "updates_refresh_seconds", 1800
+                    )
+                ),
+            )
+        except (TypeError, ValueError):
+            interval = 1800
+        checked = float(self.data.get("checked_at") or 0.0)
+        if not self.data or time.time() - checked >= interval:
+            self.request_refresh()
+
+    def apply_widget_options(self, _width, _scale):
+        self.packages_label.set_visible(
+            bool(self.app.config.get("updates_show_packages", True))
+        )
+        self.omarchy_label.set_visible(
+            bool(self.app.config.get("updates_show_omarchy", True))
+        )
+        if self.data:
+            self.update(self.data)
+
+    def _on_timer(self):
+        if self._destroyed:
+            return False
+        if _widget_card_active(self, "updates"):
+            self._maybe_request_refresh()
+        return True
+
+    def request_refresh(self):
+        if self._fetching or self._destroyed:
+            return
+        self._fetching = True
+        threading.Thread(
+            target=self._fetch_worker,
+            name="updates-refresh",
+            daemon=True,
+        ).start()
+
+    def _fetch_worker(self):
+        result = {
+            "packages": [],
+            "count": 0,
+            "omarchy": "",
+            "error": "",
+            "checked_at": time.time(),
+        }
+        try:
+            proc = subprocess.run(
+                ["checkupdates"],
+                capture_output=True,
+                text=True,
+                timeout=45,
+            )
+            packages = []
+            for line in (proc.stdout or "").splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                parts = line.split()
+                if len(parts) >= 4 and parts[2] == "->":
+                    packages.append(
+                        {
+                            "name": parts[0],
+                            "old": parts[1],
+                            "new": parts[3],
+                        }
+                    )
+                else:
+                    packages.append(
+                        {
+                            "name": parts[0],
+                            "old": "",
+                            "new": "",
+                        }
+                    )
+            if proc.returncode not in (0, 2) and not packages:
+                message = " ".join((proc.stderr or "").split())
+                raise RuntimeError(
+                    message or f"checkupdates exited {proc.returncode}"
+                )
+            result["packages"] = packages
+            result["count"] = len(packages)
+        except Exception as exc:
+            result["error"] = " ".join(str(exc).split())[:200]
+        try:
+            omarchy_bin = shutil.which(
+                "omarchy-update-available"
+            ) or str(
+                Path.home()
+                / ".local/share/omarchy/bin/omarchy-update-available"
+            )
+            proc = subprocess.run(
+                [omarchy_bin],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            text = " ".join(
+                (proc.stdout or proc.stderr or "").split()
+            )
+            if text:
+                result["omarchy"] = text
+        except Exception:
+            result["omarchy"] = "Omarchy update check failed"
+        if not self._destroyed:
+            GLib.idle_add(self._finish_refresh, result)
+
+    def _finish_refresh(self, data):
+        self._fetching = False
+        if self._destroyed:
+            return False
+        self._save_cache(data)
+        self.update(data)
+        return False
+
+    def update(self, data):
+        self.data = data if isinstance(data, dict) else {}
+        data = self.data
+        error = " ".join(str(data.get("error") or "").split())
+        packages = data.get("packages") or []
+        count = int(data.get("count") or len(packages))
+        checked = float(data.get("checked_at") or 0.0)
+        if error and not packages:
+            self.count_label.set_text("--")
+            self.status_label.set_text("Update check failed")
+            self.packages_label.set_text(error[:140])
+            self.omarchy_label.set_text(
+                str(data.get("omarchy") or "")
+            )
+            self.footer.set_text(
+                "Checked "
+                + time.strftime("%H:%M", time.localtime(checked))
+                if checked
+                else error[:80]
+            )
+            return
+        self.count_label.set_text(str(count))
+        if count:
+            self.status_label.set_text(
+                f"{count} package update"
+                + ("" if count == 1 else "s")
+                + " available"
+            )
+        else:
+            self.status_label.set_text("System is up to date")
+        try:
+            max_packages = int(
+                self.app.config.get("updates_max_packages", 5)
+            )
+        except (TypeError, ValueError):
+            max_packages = 5
+        max_packages = max(1, min(12, max_packages))
+        show_versions = bool(
+            self.app.config.get("updates_show_versions", True)
+        )
+        if bool(self.app.config.get("updates_show_packages", True)):
+            if packages:
+                lines = []
+                for item in packages[:max_packages]:
+                    name = str(item.get("name") or "package")
+                    old = str(item.get("old") or "")
+                    new = str(item.get("new") or "")
+                    if show_versions and old and new:
+                        line = f"{name}  {old} → {new}"
+                    else:
+                        line = name
+                    if len(line) > 66:
+                        line = line[:63] + "..."
+                    lines.append(line)
+                if len(packages) > max_packages:
+                    lines.append(
+                        f"+{len(packages) - max_packages} more"
+                    )
+                self.packages_label.set_text("\n".join(lines))
+            else:
+                self.packages_label.set_text("No pending package updates")
+        else:
+            self.packages_label.set_text("")
+        omarchy_text = " ".join(
+            str(data.get("omarchy") or "").split()
+        )
+        self.omarchy_label.set_text(
+            omarchy_text or "Omarchy update status unavailable"
+        )
+        if checked:
+            self.footer.set_text(
+                "Checked " + time.strftime(
+                    "%H:%M", time.localtime(checked)
+                )
+            )
+        else:
+            self.footer.set_text("Not checked yet")
+        if error:
+            self.footer.set_text(
+                self.footer.get_text() + " · check incomplete"
+            )
+
+    def destroy(self):
+        self._destroyed = True
+        if self._timer_id is not None:
+            try:
+                GLib.source_remove(self._timer_id)
+            except Exception:
+                pass
+            self._timer_id = None
+        self.window.destroy()
+
+
 def hyprland_cursor_pos():
     text = hyprland_request("cursorpos")
     if not text:
@@ -11188,19 +12444,21 @@ class BubbleField:
                 self.initial_left,
                 (
                     ("weather", 0.0),
-                    ("pomodoro", 394.0),
-                    ("notes", 621.0),
-                    ("todo", 1131.0),
+                    ("touch", 384.0),
+                    ("sensors", 598.0),
+                    ("pomodoro", 840.0),
+                    ("notes", 1057.0),
                 ),
             ),
             (
                 self.initial_left + 618.0,
                 (
                     ("status", 0.0),
-                    ("currency", 294.0),
-                    ("calendar", 573.0),
-                    ("network", 853.0),
-                    ("mixer", 1122.0),
+                    ("currency", 284.0),
+                    ("calendar", 553.0),
+                    ("network", 823.0),
+                    ("mixer", 1082.0),
+                    ("stopwatch", 1282.0),
                 ),
             ),
         )
@@ -11209,18 +12467,20 @@ class BubbleField:
                 self.width - 640.0 - self.initial_right,
                 (
                     ("disk", 0.0),
-                    ("battery", 437.0),
-                    ("media", 744.0),
-                    ("apps", 984.0),
+                    ("battery", 427.0),
+                    ("media", 724.0),
+                    ("apps", 954.0),
+                    ("matrix", 1156.0),
                 ),
             ),
             (
                 self.width - self.initial_right,
                 (
                     ("clock", 0.0),
-                    ("deepseek", 653.0),
-                    ("youtube", 838.0),
-                    ("matrix", 1043.0),
+                    ("deepseek", 639.0),
+                    ("youtube", 810.0),
+                    ("updates", 1001.0),
+                    ("todo", 1254.0),
                 ),
             ),
         )
@@ -11985,6 +13245,10 @@ class WidgetsApp:
         pomodoro = PomodoroCard(self, monitor)
         mixer = MixerCard(self, monitor)
         notes = NotesCard(self, monitor)
+        touch = TouchCard(self, monitor)
+        sensors = SensorsCard(self, monitor)
+        stopwatch = StopwatchCard(self, monitor)
+        updates = UpdatesCard(self, monitor)
         self.records[key] = {
             "weather": weather,
             "status": status,
@@ -12003,6 +13267,10 @@ class WidgetsApp:
             "pomodoro": pomodoro,
             "mixer": mixer,
             "notes": notes,
+            "touch": touch,
+            "sensors": sensors,
+            "stopwatch": stopwatch,
+            "updates": updates,
         }
         weather.update(self.weather.entries)
         if self.stats is not None:
@@ -12032,6 +13300,10 @@ class WidgetsApp:
             ("pomodoro", pomodoro),
             ("mixer", mixer),
             ("notes", notes),
+            ("touch", touch),
+            ("sensors", sensors),
+            ("stopwatch", stopwatch),
+            ("updates", updates),
         ):
             bubble = field.add_bubble(card_key, card)
             attach_bubble_drag(card, field, bubble)
@@ -12315,6 +13587,26 @@ class WidgetsApp:
                     card.request_refresh()
         elif key == "notes":
             self.reload_notes()
+        elif key == "touch":
+            for record in self.records.values():
+                card = record.get("touch")
+                if card is not None:
+                    card.refresh()
+        elif key == "sensors":
+            for record in self.records.values():
+                card = record.get("sensors")
+                if card is not None:
+                    card.request_refresh()
+        elif key == "stopwatch":
+            for record in self.records.values():
+                card = record.get("stopwatch")
+                if card is not None:
+                    card.reset()
+        elif key == "updates":
+            for record in self.records.values():
+                card = record.get("updates")
+                if card is not None:
+                    card.request_refresh()
         else:
             return
         LOGGER.info("Requested update for %s widget", key)
@@ -14068,7 +15360,10 @@ class WidgetsApp:
             add_slider("widget_scale", "Scale")
             add_slider("widget_width_scale", "Width")
             add_slider("widget_opacity", "Opacity")
+            add_slider("widget_font_scale", "Font scale")
         add_slider("widget_bg_opacity", "Card background")
+        add_slider("widget_padding", "Padding")
+        add_slider("widget_border_width", "Border width")
         add_slider("widget_radius", "Corner radius")
 
         if widget_key not in ("matrix", "clock"):

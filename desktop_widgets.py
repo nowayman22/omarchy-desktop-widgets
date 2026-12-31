@@ -4440,7 +4440,7 @@ def make_gear_button(on_click, tooltip: str) -> Gtk.Button:
             "emblem-system-symbolic", Gtk.IconSize.BUTTON
         )
     )
-    button.connect("clicked", lambda _button: on_click())
+    button.connect("clicked", lambda clicked: on_click(clicked))
     return button
 
 
@@ -4585,6 +4585,66 @@ def create_top_center_window(
     return window
 
 
+MENU_EDGE_MARGIN = 12
+MENU_ANCHOR_GAP = 8
+
+
+def gear_anchor_rect(button, window, origin_x, origin_y):
+    if button is None or window is None:
+        return None
+    try:
+        translated = button.translate_coordinates(window, 0, 0)
+        if len(translated) == 3:
+            ok, x, y = translated
+            if not ok:
+                return None
+        else:
+            x, y = translated
+        width = max(1, button.get_allocated_width())
+        height = max(1, button.get_allocated_height())
+        return (
+            float(origin_x) + float(x),
+            float(origin_y) + float(y),
+            float(width),
+            float(height),
+        )
+    except Exception:
+        return None
+
+
+def card_gear_anchor(card, button=None):
+    owner = getattr(card, "_bubble_owner", None)
+    if owner is None or button is None:
+        return None
+    _field, bubble = owner
+    origin_x = float(int(round(float(bubble["x"]))))
+    origin_y = float(int(round(float(bubble["y"]))))
+    return gear_anchor_rect(button, card.window, origin_x, origin_y)
+
+
+def popup_menu_position(monitor, anchor, width, height):
+    geometry = monitor.get_geometry()
+    screen_width = float(geometry.width)
+    screen_height = float(geometry.height)
+    anchor_x, anchor_y, anchor_width, anchor_height = anchor
+    x = anchor_x + anchor_width / 2.0 - width / 2.0
+    below = anchor_y + anchor_height + MENU_ANCHOR_GAP
+    above = anchor_y - MENU_ANCHOR_GAP - height
+    if below + height <= screen_height - MENU_EDGE_MARGIN:
+        y = below
+    elif above >= MENU_EDGE_MARGIN:
+        y = above
+    else:
+        below_room = screen_height - MENU_EDGE_MARGIN - below
+        above_room = anchor_y - MENU_ANCHOR_GAP - MENU_EDGE_MARGIN
+        y = above if above_room >= below_room else below
+    max_x = max(MENU_EDGE_MARGIN, screen_width - MENU_EDGE_MARGIN - width)
+    max_y = max(MENU_EDGE_MARGIN, screen_height - MENU_EDGE_MARGIN - height)
+    x = min(max(x, MENU_EDGE_MARGIN), max_x)
+    y = min(max(y, MENU_EDGE_MARGIN), max_y)
+    return int(round(x)), int(round(y))
+
+
 class CardCustomizationMixin:
     def bind_card_frame(self, key, frame, base_width=None):
         self.widget_key = key
@@ -4697,9 +4757,9 @@ class CardCustomizationMixin:
         self.apply_card_customization()
         GLib.timeout_add(120, self._apply_card_resize_cursor)
 
-    def _on_card_settings_clicked(self):
+    def _on_card_settings_clicked(self, button=None):
         self.app.toggle_widget_custom_panel(
-            self.widget_key, self.monitor
+            self.widget_key, self.monitor, anchor_button=button
         )
 
     def _apply_card_resize_cursor(self):
@@ -7695,13 +7755,19 @@ class ClockCard(CardCustomizationMixin):
             self.canvas.queue_draw()
         return True
 
-    def _on_menu_clicked(self, _button):
+    def _on_menu_clicked(self, button=None):
         if self.menu_window is None:
             self.app._close_matrix_menus()
             self.app._close_clock_menus()
             self.app._close_widget_custom_panels()
             self._build_menu()
             self.app.close_control_options()
+            anchor = self.app._card_gear_anchor(
+                self.monitor, "clock", button
+            )
+            self.app._set_menu_anchor(
+                self.menu_window, self.monitor, anchor
+            )
             self.menu_window.show_all()
             return
         if self.menu_window.get_visible():
@@ -7712,6 +7778,12 @@ class ClockCard(CardCustomizationMixin):
             self.app._close_widget_custom_panels()
             self.app.close_control_options()
             self.sync_menu_controls()
+            anchor = self.app._card_gear_anchor(
+                self.monitor, "clock", button
+            )
+            self.app._set_menu_anchor(
+                self.menu_window, self.monitor, anchor
+            )
             self.menu_window.show_all()
 
     def _on_menu_close(self, _button):
@@ -13181,12 +13253,16 @@ class WidgetsApp:
         self._close_matrix_menus()
         self._close_clock_menus()
         self._close_widget_custom_panels()
+        anchor = self._control_gear_anchor(control)
         panel = control.get("options_window")
         if panel is None:
             panel = self._create_options_window(control)
             control["options_window"] = panel
         self._clear_pending_delete(control)
         self._sync_option_widgets()
+        self._set_menu_anchor(
+            panel, control["monitor"], anchor
+        )
         panel.show_all()
         self._refresh_presets_list(control)
         if tab_key not in control.get("tab_buttons", {}):
@@ -14272,6 +14348,180 @@ class WidgetsApp:
                 window.hide()
         except Exception:
             LOGGER.exception("Could not position widget controls")
+
+    def _control_window_origin(self, control):
+        window = control.get("window")
+        monitor = control.get("monitor")
+        if window is None or monitor is None:
+            return None
+        mode = str(
+            self.config.get(
+                "widget_controls_position",
+                CONTROL_BAR_POSITION_DEFAULT,
+            )
+        )
+        if mode not in CONTROL_BAR_POSITION_VALUES or mode == "waybar":
+            return None
+        geometry = monitor.get_geometry()
+        screen_width = float(geometry.width)
+        screen_height = float(geometry.height)
+        width = max(210, int(control.get("width", 210)))
+        allocated_height = window.get_allocated_height()
+        height = (
+            float(allocated_height)
+            if allocated_height and allocated_height > 1
+            else float(CONTROL_BAR_HEIGHT)
+        )
+        if mode == "top":
+            return (
+                max(0.0, (screen_width - width) / 2.0),
+                34.0,
+            )
+        if mode == "left":
+            return (
+                20.0,
+                max(
+                    0.0,
+                    (screen_height - CONTROL_BAR_HEIGHT) / 2.0,
+                ),
+            )
+        if mode == "right":
+            return (
+                max(0.0, screen_width - 20.0 - width),
+                max(
+                    0.0,
+                    (screen_height - CONTROL_BAR_HEIGHT) / 2.0,
+                ),
+            )
+        return (
+            max(0.0, (screen_width - width) / 2.0),
+            max(0.0, screen_height - 20.0 - height),
+        )
+
+    def _control_gear_anchor(self, control, button=None):
+        origin = self._control_window_origin(control)
+        if origin is None:
+            return None
+        source = button if button is not None else control.get("gear")
+        return gear_anchor_rect(
+            source,
+            control.get("window"),
+            origin[0],
+            origin[1],
+        )
+
+    def _pointer_menu_anchor(self, monitor):
+        geometry = monitor.get_geometry()
+        position = hyprland_cursor_pos()
+        if position is not None:
+            x = float(position[0]) - float(geometry.x)
+            y = float(position[1]) - float(geometry.y)
+            if 0 <= x <= geometry.width and 0 <= y <= geometry.height:
+                return (x, y, 1.0, 1.0)
+        return (
+            float(geometry.width) / 2.0,
+            float(geometry.height) / 2.0,
+            1.0,
+            1.0,
+        )
+
+    def _card_gear_anchor(self, monitor, widget_key, button=None):
+        record = self.records.get(monitor_key(monitor))
+        card = record.get(widget_key) if record is not None else None
+        return card_gear_anchor(card, button) if card is not None else None
+
+    def _menu_window_size(self, window):
+        try:
+            _minimum, natural = window.get_preferred_size()
+            width = float(natural.width)
+            height = float(natural.height)
+            if width > 1.0 and height > 1.0:
+                return width, height
+        except Exception:
+            pass
+        width = float(window.get_allocated_width())
+        height = float(window.get_allocated_height())
+        if width <= 1.0 or height <= 1.0:
+            width, height = window.get_size()
+        return max(1.0, float(width)), max(1.0, float(height))
+
+    def _position_menu_window(self, window, monitor, anchor):
+        if window is None or monitor is None:
+            return
+        if anchor is None:
+            anchor = self._pointer_menu_anchor(monitor)
+        width, height = self._menu_window_size(window)
+        x, y = popup_menu_position(
+            monitor, anchor, width, height
+        )
+        try:
+            GtkLayerShell.set_anchor(
+                window, GtkLayerShell.Edge.TOP, True
+            )
+            GtkLayerShell.set_anchor(
+                window, GtkLayerShell.Edge.LEFT, True
+            )
+            GtkLayerShell.set_anchor(
+                window, GtkLayerShell.Edge.BOTTOM, False
+            )
+            GtkLayerShell.set_anchor(
+                window, GtkLayerShell.Edge.RIGHT, False
+            )
+            GtkLayerShell.set_margin(
+                window, GtkLayerShell.Edge.LEFT, x
+            )
+            GtkLayerShell.set_margin(
+                window, GtkLayerShell.Edge.TOP, y
+            )
+        except Exception:
+            LOGGER.exception("Could not position widget menu")
+
+    def _refine_menu_position(self, window):
+        window._menu_refine_pending = False
+        if not window.get_visible():
+            return False
+        monitor = getattr(window, "_menu_monitor", None)
+        anchor = getattr(window, "_menu_anchor", None)
+        if monitor is not None and anchor is not None:
+            self._position_menu_window(window, monitor, anchor)
+        return False
+
+    def _schedule_menu_reposition(self, window):
+        if getattr(window, "_menu_refine_pending", False):
+            return
+        window._menu_refine_pending = True
+        GLib.idle_add(self._refine_menu_position, window)
+
+    def _on_menu_size_allocate(self, window, allocation):
+        anchor = getattr(window, "_menu_anchor", None)
+        monitor = getattr(window, "_menu_monitor", None)
+        if anchor is None or monitor is None:
+            return
+        size = (int(allocation.width), int(allocation.height))
+        if getattr(window, "_menu_last_allocation", None) == size:
+            return
+        window._menu_last_allocation = size
+        self._schedule_menu_reposition(window)
+
+    def _install_menu_tracking(self, window):
+        if window is None or getattr(
+            window, "_menu_tracking_installed", False
+        ):
+            return
+        window._menu_tracking_installed = True
+        window.connect("size-allocate", self._on_menu_size_allocate)
+
+    def _set_menu_anchor(self, window, monitor, anchor=None):
+        if window is None:
+            return
+        self._install_menu_tracking(window)
+        if anchor is None:
+            anchor = self._pointer_menu_anchor(monitor)
+        window._menu_monitor = monitor
+        window._menu_anchor = anchor
+        window._menu_last_allocation = None
+        self._position_menu_window(window, monitor, anchor)
+        self._schedule_menu_reposition(window)
 
     def _on_state_bubble_clicked(self, _button, name: str):
         self.restore_widget_state(name)
@@ -15721,9 +15971,14 @@ class WidgetsApp:
         self._sync_custom_controls_safely(controls)
         return window
 
-    def toggle_widget_custom_panel(self, widget_key, monitor):
+    def toggle_widget_custom_panel(
+        self, widget_key, monitor, anchor_button=None
+    ):
         panel_id = f"{monitor_key(monitor)}|{widget_key}"
         panel = self.custom_panels.get(panel_id)
+        anchor = self._card_gear_anchor(
+            monitor, widget_key, anchor_button
+        )
         if panel is None:
             self._close_matrix_menus()
             self._close_clock_menus()
@@ -15737,6 +15992,9 @@ class WidgetsApp:
             )
             panel = self.custom_panels[panel_id]
             self._sync_custom_controls_safely(panel["controls"])
+            self._set_menu_anchor(
+                panel["window"], monitor, anchor
+            )
             panel["window"].show_all()
             return
         window = panel["window"]
@@ -15750,6 +16008,7 @@ class WidgetsApp:
         )
         self.close_control_options()
         self._sync_custom_controls_safely(panel["controls"])
+        self._set_menu_anchor(window, monitor, anchor)
         window.show_all()
 
     def _close_widget_custom_panels(self, except_panel_id=None):
@@ -16176,7 +16435,7 @@ class WidgetsApp:
                 panel.hide()
                 self._update_gear_state(control)
 
-    def _on_options_clicked(self, _button, key: str):
+    def _on_options_clicked(self, button, key: str):
         control = self.controls.get(key)
         if control is None:
             return
@@ -16193,6 +16452,8 @@ class WidgetsApp:
         else:
             self._clear_pending_delete(control)
             self._sync_option_widgets()
+            anchor = self._control_gear_anchor(control, button)
+            self._set_menu_anchor(panel, control["monitor"], anchor)
             panel.show_all()
             self._refresh_presets_list(control)
             self._select_options_tab(
